@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Путеводитель по Ангкору</title>
+<meta name="claude:search" content="Карманный путеводитель по храмам Ангкора в Камбодже на русском языке. В нём схема парка с храмами, карточки храмов с тремя уровнями подробности, лента королей и стилей, маршруты по дням с расчётом времени и сверка храма по фотографии. Выглядит как мобильное приложение с нижними вкладками и картой в духе полевого атласа. Angkor travel guide, гид по Ангкор-Вату, Сием-Рип.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Forum&family=Golos+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Полевой атлас: серо-зелёный камень в лишайнике, шафран монашеских одежд, вода рвов.
+     Имена храмов набраны как надписи на камне, карта нарисована как обмерный план. Вкладки внизу, под большой палец. */
+  --bg:#ECEFE7; --surface:#F9FAF5; --ink:#17201B; --muted:#56635A; --line:#D0D6C9;
+  --accent:#A85705; --accent-ink:#FFFFFF; --water:#2C7F88; --ok:#27724A; --bad:#A93328;
+  --display:"Forum",Georgia,"Times New Roman",serif;
+  --body:"Golos Text",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0F1512; --surface:#171F1A; --ink:#E6EBE2; --muted:#9BA99E; --line:#2C372F;
+  --accent:#F2A541; --accent-ink:#1B1305; --water:#62B6BD; --ok:#6FC391; --bad:#EC7B6E; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0F1512; --surface:#171F1A; --ink:#E6EBE2; --muted:#9BA99E; --line:#2C372F;
+  --accent:#F2A541; --accent-ink:#1B1305; --water:#62B6BD; --ok:#6FC391; --bad:#EC7B6E; color-scheme:dark}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.5 var(--body);-webkit-text-size-adjust:100%;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+h1,h2,h3{margin:0;font-weight:400;text-wrap:balance}
+p{margin:0}
+a{color:var(--accent)}
+
+/* Шапка */
+claude-header.top{display:flex;align-items:center;gap:10px;height:36px;flex:none;padding:0 12px 0 16px;border-bottom:1px solid var(--line);background:var(--bg);
+  --claude-background:var(--bg);--claude-color:var(--ink);--claude-height:36px;--claude-font-family:var(--body)}
+.brand{font:20px/1 var(--display);letter-spacing:.14em;text-transform:uppercase}
+.where{flex:1;min-width:0;border:0;background:none;padding:0 4px;height:28px;text-align:left;font-size:14px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.where b{font-weight:500;color:var(--ink)}
+.where .pin{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--muted);margin-right:7px;vertical-align:1px}
+.where.live .pin{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 25%,transparent)}
+
+/* Каркас */
+main{flex:1;min-height:0;position:relative}
+.view{position:absolute;inset:0;display:none}
+.view.on{display:block}
+.scroll{overflow-y:auto;-webkit-overflow-scrolling:touch}
+.pad{padding:18px 16px 28px;max-width:680px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+.tabs{flex:none;display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);background:var(--surface)}
+.tabs button{border:0;background:none;padding:7px 0 8px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11.5px;color:var(--muted)}
+.tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.tabs button[aria-current="page"]{color:var(--accent);font-weight:500}
+
+/* Общие детали */
+.eyebrow{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.title{font:30px/1.08 var(--display);letter-spacing:.05em;text-transform:uppercase}
+.muted{color:var(--muted)}
+.small{font-size:13.5px;line-height:1.45}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.card h3{font:21px/1.15 var(--display);letter-spacing:.04em}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:9px 14px;font-size:15px;min-height:42px;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:500}
+.btn.quiet{border-color:transparent;background:none;color:var(--accent);padding-left:6px;padding-right:6px}
+.btn[disabled]{opacity:.5;cursor:default}
+.btn.on{border-color:var(--ok);color:var(--ok)}
+.row-btns{display:flex;flex-wrap:wrap;gap:8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:13px;color:var(--muted);background:none;white-space:nowrap}
+button.chip{color:var(--ink);min-height:30px}
+button.chip:active,.btn:active{background:color-mix(in srgb,var(--ink) 7%,var(--surface))}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--line);border-radius:9px;padding:3px;background:var(--surface);gap:3px}
+.seg button{border:0;background:none;border-radius:6px;padding:7px 4px;font-size:13.5px;white-space:nowrap;color:var(--muted);min-height:36px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg);font-weight:500}
+.field{width:100%;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:10px 12px;min-height:44px}
+textarea.field{min-height:84px;resize:vertical;line-height:1.45}
+label.lbl{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
+
+/* Карта */
+#map{position:absolute;inset:0;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;background:var(--bg)}
+#map *{vector-effect:non-scaling-stroke}
+.m-water{fill:color-mix(in srgb,var(--water) 26%,var(--bg));stroke:var(--water);stroke-width:1}
+.m-dry{fill:none;stroke:var(--muted);stroke-width:1;stroke-dasharray:3 4;opacity:.7}
+.m-river{fill:none;stroke:var(--water);stroke-width:1.6;opacity:.75}
+.m-wall{fill:none;stroke:var(--ink);stroke-width:1.2;opacity:.55}
+.m-road{fill:none;stroke:var(--muted);stroke-width:1.2;opacity:.6}
+.m-small{fill:none;stroke:var(--accent);stroke-width:2.4;stroke-linejoin:round}
+.m-grand{fill:none;stroke:var(--ink);stroke-width:1.8;stroke-dasharray:6 4;opacity:.75}
+.m-frame{fill:none;stroke:var(--line);stroke-width:1}
+.geo text{font:italic 11px var(--body);fill:var(--muted);text-anchor:middle;paint-order:stroke;stroke:var(--bg);stroke-width:3px}
+.geo .town{font-style:normal;letter-spacing:.1em;text-transform:uppercase;font-size:10.5px}
+.mk{cursor:pointer}
+.mk .hit{fill:transparent}
+.mk .dot{fill:var(--surface);stroke:var(--ink);stroke-width:1.6}
+.mk.t1 .dot{fill:var(--ink)}
+.mk.vis .dot{fill:var(--ok);stroke:var(--ok)}
+.mk .lbl{font:500 11.5px var(--body);fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3.5px;stroke-linejoin:round}
+.mk.t1 .lbl{font:15px var(--display);letter-spacing:.06em;text-transform:uppercase}
+.mk.sel .dot{fill:var(--accent);stroke:var(--accent)}
+.mk.sel .halo,.mk.hi .halo{display:block}
+.mk .halo{display:none;fill:none;stroke:var(--accent);stroke-width:1.6}
+.mk.dim{opacity:.28}
+.mk.nolbl .lbl{display:none}
+.me .acc{fill:color-mix(in srgb,var(--water) 18%,transparent);stroke:var(--water);stroke-width:1}
+.me .core{fill:var(--water);stroke:var(--surface);stroke-width:2.5}
+.legend{position:absolute;left:12px;top:10px;background:color-mix(in srgb,var(--surface) 92%,transparent);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:12px;color:var(--muted);display:grid;gap:3px;pointer-events:none}
+.legend i{display:inline-block;width:22px;height:0;border-top:2.4px solid var(--accent);vertical-align:middle;margin-right:7px}
+.legend i.g{border-top:1.8px dashed var(--ink);opacity:.75}
+.kingchip{position:absolute;right:12px;top:10px;max-width:60%;background:var(--accent);color:var(--accent-ink);border:0;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:500;min-height:32px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mapui{position:absolute;right:12px;bottom:14px;display:flex;flex-direction:column;gap:8px;transition:bottom .15s}
+.mapui button{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-size:22px;line-height:1;display:grid;place-items:center}
+.mapui svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.scale{position:absolute;left:12px;bottom:14px;font-size:11.5px;color:var(--muted);display:flex;flex-direction:column;gap:2px;pointer-events:none;transition:bottom .15s}
+.scale i{display:block;height:5px;border:1.5px solid var(--muted);border-top:0}
+.scale small{font-size:10.5px;opacity:.85}
+.lifted .mapui,.lifted .scale{bottom:132px}
+.mapcard{position:absolute;left:12px;right:12px;bottom:12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.14)}
+.mapcard h3{font:22px/1.1 var(--display);letter-spacing:.05em;text-transform:uppercase}
+.mapcard .meta{grid-column:1;font-size:13.5px;color:var(--muted)}
+.mapcard .acts{grid-row:1/3;grid-column:2;display:flex;gap:6px;align-items:center}
+.mapcard .x{width:42px;padding:0;font-size:20px}
+
+/* Список храмов */
+.group-h{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--ink);padding-bottom:5px;margin-top:6px}
+.group-h h2{font:13px/1.2 var(--body);font-weight:600;letter-spacing:.12em;text-transform:uppercase}
+.rows{display:flex;flex-direction:column}
+.trow{display:grid;grid-template-columns:22px 1fr auto;gap:2px 10px;align-items:center;padding:11px 0;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;width:100%}
+.trow .mark{width:12px;height:12px;border:1.6px solid var(--ink);transform:rotate(45deg);margin-left:4px}
+.trow.vis .mark{background:var(--ok);border-color:var(--ok)}
+.trow .nm{font:21px/1.15 var(--display);letter-spacing:.04em}
+.trow .sub{grid-column:2;font-size:13px;color:var(--muted)}
+.trow .rt{grid-row:1/3;grid-column:3;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right}
+.trow.here .nm{color:var(--accent)}
+
+/* Карточка храма */
+.sheet{position:absolute;inset:0;background:var(--bg);overflow-y:auto;z-index:5}
+.sheet-bar{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.hero{display:flex;flex-direction:column;gap:8px;padding-bottom:14px;border-bottom:1px solid var(--ink)}
+.hero .title{font-size:36px}
+.hero .latin{font-size:14px;color:var(--muted);letter-spacing:.04em}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:14.5px}
+.facts dt{color:var(--muted)}
+.facts dd{margin:0}
+.txt{display:flex;flex-direction:column;gap:12px;font-size:17px;line-height:1.55;max-width:62ch}
+.sec-h{font:13px/1.2 var(--body);font-weight:600;letter-spacing:.12em;text-transform:uppercase;border-bottom:1px solid var(--line);padding-bottom:6px}
+.pts{display:flex;flex-direction:column;gap:14px;counter-reset:pt}
+.pt{display:grid;grid-template-columns:30px 1fr;gap:0 8px;counter-increment:pt}
+.pt::before{content:counter(pt);font:22px/1.1 var(--display);color:var(--accent);grid-row:1/4}
+.pt h4{margin:0;font-size:16px;font-weight:600;line-height:1.3}
+.pt .w{font-size:13px;color:var(--muted);margin:1px 0 3px}
+.pt p{font-size:15.5px;line-height:1.5}
+.tips{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:15.5px}
+.status{font-size:14px;color:var(--muted)}
+.status.ok{color:var(--ok)} .status.bad{color:var(--bad)}
+.answer{white-space:pre-wrap;font-size:15.5px;line-height:1.5}
+
+/* Эпохи */
+.tl{display:flex;flex-direction:column}
+.tl-item{display:grid;grid-template-columns:74px 1fr;gap:0 14px;padding:14px 0;border-top:1px solid var(--line)}
+.tl-item .yr{font:26px/1 var(--display);color:var(--accent);font-variant-numeric:tabular-nums;text-align:right;padding-top:2px}
+.tl-item.ev .yr{color:var(--muted);font-size:20px}
+.tl-item h3{font:23px/1.12 var(--display);letter-spacing:.04em}
+.tl-item.ev h3{font:600 15.5px/1.3 var(--body);letter-spacing:0}
+.tl-item .yrs{font-size:13px;color:var(--muted);margin:2px 0 6px}
+.tl-item p{font-size:15.5px;line-height:1.5;max-width:60ch}
+.tl-item .chips{margin-top:9px}
+
+/* Камера */
+.shot{border:1px dashed var(--muted);border-radius:12px;min-height:150px;display:grid;place-items:center;overflow:hidden;background:var(--surface);color:var(--muted);font-size:14px;text-align:center;padding:14px}
+.shot.has{border-style:solid;border-color:var(--line);padding:0}
+.shot img{display:block;max-width:100%;max-height:44vh}
+.verdict{display:flex;gap:10px;align-items:flex-start;border-left:4px solid var(--muted);padding:2px 0 2px 12px}
+.verdict.ok{border-color:var(--ok)} .verdict.bad{border-color:var(--bad)}
+.verdict b{display:block;font-size:17px;line-height:1.3}
+.filebtn{position:relative;overflow:hidden}
+.filebtn input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;font-size:0}
+
+/* День */
+.sunrow{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.sunrow div{display:flex;flex-direction:column}
+.sunrow b{font:34px/1 var(--display);font-weight:400;font-variant-numeric:tabular-nums}
+.sched{display:flex;flex-direction:column}
+.stop{display:grid;grid-template-columns:52px 1fr;gap:0 10px;padding:9px 0;border-top:1px solid var(--line)}
+.stop .tm{font:19px/1.2 var(--display);font-variant-numeric:tabular-nums;color:var(--accent)}
+.stop.rest .tm{color:var(--muted)}
+.stop button.nm{border:0;background:none;padding:0;text-align:left;font-size:16px;font-weight:500;color:var(--ink);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+.stop .nm{font-size:16px;font-weight:500}
+.stop .nt{font-size:13.5px;color:var(--muted);line-height:1.4}
+.stop .warn{font-size:13.5px;color:var(--bad);line-height:1.4}
+.stop.vis .nm::after{content:" ✓";color:var(--ok);text-decoration:none}
+.check{display:grid;grid-template-columns:24px 1fr;gap:2px 10px;padding:8px 0;border-top:1px solid var(--line);align-items:start}
+.check input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--ok)}
+.check span{font-size:15.5px;font-weight:500}
+.check small{grid-column:2;font-size:13px;color:var(--muted);line-height:1.4}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:15px;margin:0}
+.kv dt{color:var(--muted)} .kv dd{margin:0;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<claude-header class="top">
+  <span class="brand">Ангкор</span>
+  <button class="where" id="where" type="button"><span class="pin"></span><span id="where-t">Место не отмечено</span></button>
+</claude-header>
+
+<main>
+  <section class="view on" id="v-map" aria-label="Карта">
+    <svg id="map" role="img" aria-label="Схема археологического парка Ангкор"></svg>
+    <div class="legend"><span><i></i>Малый круг</span><span><i class="g"></i>Большой круг</span></div>
+    <button class="kingchip" id="kingchip" type="button" hidden></button>
+    <div class="scale"><i id="scale-bar"></i><span id="scale-t"></span><small>схема, не для навигации</small></div>
+    <div class="mapui">
+      <button type="button" id="z-me" aria-label="Показать моё место" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+      <button type="button" id="z-fit" aria-label="Показать весь парк"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      <button type="button" id="z-in" aria-label="Приблизить">+</button>
+      <button type="button" id="z-out" aria-label="Отдалить">−</button>
+    </div>
+    <div class="mapcard" id="mapcard" hidden></div>
+  </section>
+
+  <section class="view scroll" id="v-temples" aria-label="Храмы"><div class="pad" id="temples-root"></div></section>
+  <section class="view scroll" id="v-camera" aria-label="Камера"><div class="pad" id="camera-root"></div></section>
+  <section class="view scroll" id="v-timeline" aria-label="Эпохи"><div class="pad" id="timeline-root"></div></section>
+  <section class="view scroll" id="v-day" aria-label="День"><div class="pad" id="day-root"></div></section>
+
+  <section class="sheet" id="sheet" hidden aria-label="Карточка храма"></section>
+</main>
+
+<nav class="tabs" aria-label="Разделы">
+  <button type="button" data-tab="map" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>Карта</button>
+  <button type="button" data-tab="temples"><svg viewBox="0 0 24 24"><path d="M2 20h20M4.5 20v-5l2-3 2 3v5M10 20v-8l2-5 2 5v8M15.5 20v-5l2-3 2 3v5"/></svg>Храмы</button>
+  <button type="button" data-tab="camera"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.4"/></svg>Камера</button>
+  <button type="button" data-tab="timeline"><svg viewBox="0 0 24 24"><path d="M7 3v18M12 7h8M12 16h6"/><circle cx="7" cy="7" r="2"/><circle cx="7" cy="16" r="2"/></svg>Эпохи</button>
+  <button type="button" data-tab="day"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="4"/><path d="M12 3v3M4.5 6.5l2 2M19.5 6.5l-2 2M2 14h3M19 14h3M3 20h18"/></svg>День</button>
+</nav>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
