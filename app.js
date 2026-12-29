@@ -342,7 +342,7 @@
     sh.append(
       h('div', { class: 'sheet-bar' },
         h('button', { class: 'btn quiet', type: 'button', onclick: () => closeSheet() }, '← Назад'),
-        h('button', { class: 'btn quiet', type: 'button', onclick: () => AG.map.showOn(id) }, 'На карте')),
+        AG.map.onMap(t) ? h('button', { class: 'btn quiet', type: 'button', onclick: () => AG.map.showOn(id) }, 'На карте') : h('span', { class: 'hint', text: 'За краем карты' })),
       h('div', { class: 'pad' },
         h('div', { class: 'hero' },
           h('div', { class: 'eyebrow', text: [GROUPS[t.group], t.kind && t.kind !== 'temple' ? KINDS[t.kind] : null, t.style ? 'стиль ' + t.style : null].filter(Boolean).join(' · ') }),
@@ -368,7 +368,8 @@
           h('a', { class: 'btn', href: 'https://www.google.com/maps/search/?api=1&query=' + t.lat + ',' + t.lon, target: '_blank', rel: 'noopener' }, 'Открыть в Google Maps')),
         askBox,
         h('h2', { class: 'sec-h', text: 'Мои заметки' }), note,
-        t.sources && t.sources.length ? [h('h2', { class: 'sec-h', text: 'Источники' }),
+        t.unc && t.unc.length ? [h('h2', { class: 'sec-h', text: 'Спорное и непроверенное' }), h('ul', { class: 'tips unc' }, t.unc.map(x => h('li', { text: x })))] : null,
+        t.sources && t.sources.length ? [h('h2', { class: 'sec-h', text: 'Ссылки по теме' }), h('p', { class: 'hint', text: 'Найдены поиском. Текст по ним целиком не сверялся: что сверено, сказано выше.' }),
           h('ul', { class: 'srcs' }, t.sources.filter(x => x && /^https:\/\//.test(x.url || '')).map(x => h('li', null, h('a', { href: x.url, target: '_blank', rel: 'noopener', text: x.title || x.url }))))] : null
       ));
     refreshVoice(); refreshAsk();

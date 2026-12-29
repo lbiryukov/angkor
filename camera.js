@@ -77,7 +77,7 @@
     const acc = new Float32Array(C);
     for (const b of boxes) {
       const out = await Recog.session.run({ input: new window.ort.Tensor('float32', tensorFrom(canvas, b), [1, 3, 224, 224]) });
-      const e = out[Object.keys(out)[0]].data; let n = 0; for (let i = 0; i < D; i++) n += e[i] * e[i]; n = Math.sqrt(n) || 1;
+      const e = out[Object.keys(out)[0]].data; let n = 1; if (hd.norm !== false) { n = 0; for (let i = 0; i < D; i++) n += e[i] * e[i]; n = Math.sqrt(n) || 1; }
       const lg = new Float32Array(C); let mx = -1e9;
       for (let c = 0; c < C; c++) { let v = hd.b[c]; const o = c * D; for (let i = 0; i < D; i++) v += hd.Wf[o + i] * e[i] / n; lg[c] = v; if (v > mx) mx = v; }
       let z = 0; for (let c = 0; c < C; c++) { lg[c] = Math.exp(lg[c] - mx); z += lg[c]; }
