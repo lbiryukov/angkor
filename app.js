@@ -1,5 +1,5 @@
 /* Путеводитель по Ангкору: логика. Работает и внутри Claude (распознавание фото через Claude, место отмечается вручную),
-   и как самостоятельная страница по HTTPS (GPS, офлайн-кэш, распознавание по своему ключу API). */
+   и как самостоятельная страница по HTTPS (GPS, офлайн-кэш). Самостоятельная страница никуда не отправляет снимки. */
 (function () {
   'use strict';
 
@@ -409,10 +409,7 @@
   /* ---------- Claude: распознавание и вопросы ---------- */
   const AI = { ready: false, kind: null, sample: null, images: false };
   function initAI() {
-    const done = () => {
-      if (!AI.kind && !IN_CLAUDE && store.get('apiKey', '')) { AI.kind = 'api'; AI.images = true; }
-      AI.ready = true; refreshCam(); refreshAsk();
-    };
+    const done = () => { AI.ready = true; refreshCam(); refreshAsk(); };
     if (!HAS_CLAUDE) return done();
     window.claude.use('sample').then(sm => {
       if (!sm) return done();
@@ -420,27 +417,11 @@
       Promise.resolve().then(() => sm.limits()).then(l => { AI.images = !!(l && l.images); }, () => { AI.images = false; }).then(done);
     }, done);
   }
-  function blobToB64(blob) {
-    return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(blob); });
-  }
   async function ask(prompt, blob) {
     if (AI.kind === 'claude') {
       const opts = { modelTier: 'default', cache: false }; if (blob) opts.images = [blob];
       const r = await AI.sample(prompt, opts);
       return (r && r.text) || '';
-    }
-    if (AI.kind === 'api') {
-      const content = [];
-      if (blob) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await blobToB64(blob) } });
-      content.push({ type: 'text', text: prompt });
-      const r = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-api-key': store.get('apiKey', ''), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-        body: JSON.stringify({ model: 'claude-sonnet-5-6', max_tokens: 900, messages: [{ role: 'user', content }] })
-      });
-      if (!r.ok) throw { code: 'api', message: 'сервис ответил кодом ' + r.status };
-      const j = await r.json();
-      return (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
     }
     throw { code: 'no_ai' };
   }
@@ -453,7 +434,7 @@
   }
   function aiHint() {
     if (!AI.ready) return 'Подключаю распознавание…';
-    if (!AI.kind) return IN_CLAUDE ? 'Распознавание сейчас недоступно: Claude не ответил этой странице. Открой её заново из приложения Claude.' : 'Чтобы распознавать фото вне Claude, добавь свой ключ Anthropic API: вкладка «День», раздел «О приложении».';
+    if (!AI.kind) return IN_CLAUDE ? 'Распознавание сейчас недоступно: Claude не ответил этой странице. Открой её заново из приложения Claude.' : 'Распознавание на телефоне, без сети, ещё в разработке. Пока место определяет GPS: строка в шапке.';
     if (!AI.images) return 'Claude подключён, но в этом окне не принимает изображения.';
     return '';
   }
@@ -592,7 +573,7 @@
       T.map(t => h('option', { value: t.id }, t.name)));
     root.append(
       h('div', null, h('div', { class: 'eyebrow', text: 'Сверка по фото' }), h('h1', { class: 'title', text: 'Камера' })),
-      h('p', { class: 'muted', text: 'Сними храм, башню или барельеф. Claude определит, что в кадре, и сверит это с местом, где ты находишься.' }),
+      h('p', { class: 'muted', text: IN_CLAUDE ? 'Сними храм, башню или барельеф. Claude определит, что в кадре, и сверит это с местом, где ты находишься.' : 'Сними храм, башню или барельеф: приложение определит, что в кадре, и сверит это с местом, где ты находишься. Снимок не покидает телефон.' }),
       h('div', { class: 'shot', id: 'shot' }, 'Снимка пока нет'),
       h('div', { class: 'row-btns' }, pick('cam-shot', 'Сфотографировать', true, 'primary'), pick('cam-pick', 'Выбрать из галереи', false, '')),
       h('div', { id: 'cam-locbox' }, h('label', { class: 'lbl', for: 'cam-loc', text: 'С чем сверять' }), sel, h('p', { class: 'status', id: 'cam-gps', hidden: true })),
@@ -785,11 +766,7 @@
     if (IN_CLAUDE) about.append(h('p', { class: 'small muted', text: 'Внутри Claude страница не получает геопозицию и не работает без сети. Место отмечается кнопкой «Я здесь» в карточке храма или снимком на вкладке «Камера».' }));
     else {
       about.append(h('p', { class: 'small muted', text: CAN_GPS ? 'Геопозиция включается нажатием на строку в шапке. Страница сохраняется в кэше и открывается без сети.' : 'Геопозиция работает только при открытии по HTTPS.' }));
-      const key = h('input', { class: 'field', id: 'api-key', type: 'password', placeholder: 'sk-ant-…', autocomplete: 'off', 'aria-label': 'Ключ Anthropic API' });
-      key.value = store.get('apiKey', '');
-      about.append(h('div', null, h('label', { class: 'lbl', for: 'api-key', text: 'Ключ Anthropic API для распознавания фото' }), key),
-        h('div', { class: 'row-btns' }, h('button', { class: 'btn', type: 'button', onclick: e => { store.set('apiKey', key.value.trim()); AI.kind = key.value.trim() ? 'api' : null; AI.images = !!AI.kind; e.target.textContent = 'Сохранено'; refreshCam(); } }, 'Сохранить ключ')),
-        h('p', { class: 'small muted', text: 'Ключ хранится только в этом браузере и уходит напрямую в Anthropic вместе со снимком.' }));
+      about.append(h('p', { class: 'small muted', text: 'Снимки, заметки и геопозиция остаются в телефоне и никуда не отправляются.' }));
     }
     about.append(h('p', { class: 'small muted', text: 'Координаты храмов приблизительные, схема дорог условная. Тексты написал Claude по общеизвестным источникам об Ангкоре; спорные датировки даны по самой распространённой версии.' }));
     root.append(about);
@@ -799,6 +776,7 @@
   function start(data) {
     data = data || {};
     buildMap(); renderTimeline(); buildCamera();
+    if (store.get('apiKey', '')) store.set('apiKey', '');
     pos = manualPos(); updateWhere();
     fitBox(D.map.core, 1.02);
     const name = (location.hash || '').slice(1);

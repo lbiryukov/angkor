@@ -368,7 +368,7 @@ window.ANGKOR = (function () {
     },
     {
       id: 'pre-rup', name: 'Пре Руп', latin: 'Pre Rup', lat: 13.4350, lon: 103.9209, r: 180,
-      tier: 1, lab: 'b', group: 'grand', king: 'rajendravarman-2', kingName: 'Раджендраварман II', built: '961',
+      tier: 1, lab: 'r', group: 'grand', king: 'rajendravarman-2', kingName: 'Раджендраварман II', built: '961',
       style: 'Пре Руп', faith: 'Индуизм, Шива', open: 300, close: 1140, dur: 40,
       light: 'Закат: с верхней площадки видно солнце над лесом, кирпич и латерит становятся красно-оранжевыми.',
       s: 'Кирпичный храм-гора 961 года, государственный храм Раджендравармана II. Вторая после Бакхенга закатная точка парка, открыт до 19:00.',
@@ -408,7 +408,7 @@ window.ANGKOR = (function () {
     },
     {
       id: 'banteay-samre', name: 'Бантей Самре', latin: 'Banteay Samre', lat: 13.4421, lon: 103.9592, r: 180,
-      tier: 2, lab: 'b', group: 'far', king: 'suryavarman-2', kingName: 'Сурьяварман II', built: 'середина XII в.',
+      tier: 2, lab: 'r', group: 'far', king: 'suryavarman-2', kingName: 'Сурьяварман II', built: 'середина XII в.',
       style: 'Ангкор-Ват', faith: 'Индуизм, Вишну', open: 360, close: 1110, dur: 40,
       light: 'В любое время; под вечер здесь часто никого нет.',
       s: 'Компактный храм в стиле Ангкор-Вата к востоку от Восточного барая. Он целый, тихий и почти без посетителей.',
