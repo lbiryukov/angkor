@@ -1,14 +1,16 @@
-/* Путеводитель по Ангкору: логика. Работает и внутри Claude (распознавание фото через Claude, место отмечается вручную),
-   и как самостоятельная страница по HTTPS (GPS, офлайн-кэш). Самостоятельная страница никуда не отправляет снимки. */
+/* Путеводитель по Ангкору: ядро. Данные, состояние, список, карточка, эпохи, день.
+   Карта живёт в mapview.js, камера и распознавание — в camera.js. Всё общее лежит в window.AG. */
 (function () {
   'use strict';
 
   const D = window.ANGKOR, T = D.temples, byId = {};
   T.forEach(t => { byId[t.id] = t; });
+  const MAPD = window.ANGKOR_MAP || { routes: {} };
   const TABS = ['map', 'temples', 'camera', 'timeline', 'day'];
-  const GROUPS = { small: 'Малый круг', grand: 'Большой круг', far: 'Дальние храмы' };
+  const GROUPS = { small: 'Ангкор-Ват и Малый круг', thom: 'Ангкор-Том', grand: 'Большой круг', roluos: 'Ролуос', west: 'Западный барай', far: 'Дальние' };
+  const KINDS = { temple: 'Храм', gate: 'Ворота', terrace: 'Терраса', tower: 'Башни', baray: 'Водоём', bridge: 'Мост', hill: 'Холм', city: 'Город', site: 'Место', museum: 'Музей' };
 
-  /* ---------- мелкие помощники ---------- */
+  /* ---------- помощники ---------- */
   const $ = (s, r) => (r || document).querySelector(s);
   function h(tag, props, ...kids) {
     const e = document.createElement(tag);
@@ -21,13 +23,7 @@
       else if (k === 'hidden' || k === 'disabled' || k === 'checked' || k === 'value') e[k] = v;
       else e.setAttribute(k, v === true ? '' : v);
     }
-    kids.flat().forEach(c => { if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c))); });
-    return e;
-  }
-  function sv(tag, attrs, ...kids) {
-    const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
-    for (const k in (attrs || {})) e.setAttribute(k, attrs[k]);
-    kids.flat().forEach(c => { if (c) e.append(c); });
+    kids.flat(2).forEach(c => { if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c))); });
     return e;
   }
   const store = (() => {
@@ -38,12 +34,16 @@
       set(k, v) { mem[k] = v; try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch (e) { /* без хранилища живём в памяти */ } }
     };
   })();
-
   const RAD = Math.PI / 180;
   function dist(a, b) {
     const dLat = (b.lat - a.lat) * RAD, dLon = (b.lon - a.lon) * RAD;
     const q = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.sin(dLon / 2) ** 2;
     return 6371000 * 2 * Math.asin(Math.sqrt(q));
+  }
+  function bearing(a, b) {
+    const y = Math.sin((b.lon - a.lon) * RAD) * Math.cos(b.lat * RAD);
+    const x = Math.cos(a.lat * RAD) * Math.sin(b.lat * RAD) - Math.sin(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.cos((b.lon - a.lon) * RAD);
+    return (Math.atan2(y, x) / RAD + 360) % 360;
   }
   function fmtDist(m) {
     if (m < 950) return Math.max(10, Math.round(m / 10) * 10) + ' м';
@@ -51,7 +51,9 @@
   }
   const fmtTime = min => { min = Math.round(min); return Math.floor(min / 60) + ':' + String(min % 60).padStart(2, '0'); };
   const fmtDur = min => (min < 60 ? min + ' мин' : (min % 60 ? Math.floor(min / 60) + ' ч ' + (min % 60) + ' мин' : (min / 60) + ' ч'));
-  const hoursText = t => fmtTime(t.open) + '–' + fmtTime(t.close);
+  const hoursText = t => (t.open == null || t.close == null ? 'в любое время' : fmtTime(t.open) + '–' + fmtTime(t.close));
+  const label = t => t.short || t.name;
+  const paragraphs = t => (Array.isArray(t.l) ? t.l : []).flatMap(x => (typeof x === 'string' ? [x] : (x.p || [])));
 
   /* Восход и закат в Ангкоре (UTC+7), минуты от полуночи. Формулы NOAA. */
   function sunTimes(now) {
@@ -73,7 +75,7 @@
 
   /* ---------- состояние ---------- */
   const state = { tab: 'map', open: null, sort: store.get('sort', 'group'), q: '', king: null, sel: null };
-  let visited = store.get('visited', {}), notes = store.get('notes', {});
+  const visited = store.get('visited', {}), notes = store.get('notes', {});
   let depth = store.get('depth', 's');
   let pos = null;
 
@@ -86,13 +88,15 @@
     const p = from || pos; if (!p) return [];
     return T.map(t => ({ t, d: dist(p, t) })).sort((a, b) => a.d - b.d);
   }
+  /* Где я: самый маленький объект, в радиус которого попадаю (Байон внутри Ангкор-Тома важнее самого города). */
   function currentTemple() {
     if (!pos) return null;
     if (pos.src === 'manual') return byId[pos.id];
-    const n = nearest()[0];
-    return n && n.d <= n.t.r ? n.t : null;
+    let best = null;
+    T.forEach(t => { if (dist(pos, t) <= t.r && (!best || t.r < best.r)) best = t; });
+    return best;
   }
-  const farFromPark = () => !!pos && dist(pos, byId['angkor-wat']) > 60000;
+  const farFromPark = () => !!pos && dist(pos, byId['angkor-wat']) > 80000;
 
   /* ---------- шапка: где я ---------- */
   function updateWhere() {
@@ -105,14 +109,14 @@
       const cur = currentTemple(), n = nearest()[0];
       if (cur) t.append('Ты здесь: ', h('b', { text: cur.name }));
       else if (farFromPark()) t.append('До Ангкора ', h('b', { text: fmtDist(dist(pos, byId['angkor-wat'])) }));
-      else t.append('Ближайший: ', h('b', { text: n.t.short || n.t.name }), ' · ' + fmtDist(n.d));
+      else t.append('Ближайший: ', h('b', { text: label(n.t) }), ' · ' + fmtDist(n.d));
     }
-    $('#z-me').hidden = !pos || !onMap(pos);
+    $('#z-me').hidden = !pos || pos.src !== 'gps' || !AG.map.onMap(pos);
   }
   $('#where').addEventListener('click', () => {
     if (!pos) { if (CAN_GPS) startGPS(); else go('temples'); return; }
     const cur = currentTemple();
-    if (cur) openTemple(cur.id); else if (onMap(pos)) { go('map'); centerOn(pos, 90); } else go('temples');
+    if (cur) openTemple(cur.id); else if (AG.map.onMap(pos)) { go('map'); AG.map.center(pos, 900); } else go('temples');
   });
 
   let watchId = null, lastList = 0;
@@ -126,14 +130,14 @@
       /* отказ в доступе окончателен; при слабом сигнале продолжаем ждать координаты */
       if (err.code === 1) { navigator.geolocation.clearWatch(watchId); watchId = null; store.set('gps', false); }
       if (pos && pos.src === 'gps') pos = manualPos();
-      updateWhere(); drawMe();
+      updateWhere(); AG.map.redraw();
       if (!pos) $('#where-t').textContent = err.code === 1 ? 'Геопозиция запрещена в браузере' : 'Жду сигнал GPS…';
     }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
   }
   function setPos(p) {
-    pos = p; updateWhere(); drawMe();
+    pos = p; updateWhere(); AG.map.redraw(); AG.cam.onPos();
     const now = Date.now();
-    if (now - lastList > 5000) { lastList = now; if (state.tab === 'temples' && !state.open) renderList(); refreshCamLoc(); }
+    if (now - lastList > 5000) { lastList = now; if (state.tab === 'temples' && !state.open) renderList(); }
   }
   function markHere(id) {
     store.set('here', { id, ts: Date.now() });
@@ -141,189 +145,19 @@
     lastList = 0;
   }
 
-  /* ---------- карта ---------- */
-  const B = D.map.bounds, K = 3000, KX = K * Math.cos(13.45 * RAD), M_PER_U = 110600 / K;
-  const X = lon => (lon - B.lon0) * KX, Y = lat => (B.lat1 - lat) * K;
-  const MW = X(B.lon1), MH = Y(B.lat0);
-  const onMap = p => p.lat > B.lat0 && p.lat < B.lat1 && p.lon > B.lon0 && p.lon < B.lon1;
-  const svg = $('#map');
-  const view = { x: 0, y: 0, w: MW };
-  const marks = [], geos = [];
-  let meG = null;
-  const LBL_Z = { 'angkor-wat': 0, 'bayon': 0, 'banteay-srei': 0, 'bakong': 0 };
-  const TIER_Z = { 1: 0.8, 2: 0.85, 3: 2.3 };
-
-  function buildMap() {
-    const rectD = r => 'M' + X(r[2]).toFixed(1) + ' ' + Y(r[1]).toFixed(1) + 'H' + X(r[3]).toFixed(1) + 'V' + Y(r[0]).toFixed(1) + 'H' + X(r[2]).toFixed(1) + 'Z';
-    const lineD = pts => pts.map((p, i) => (i ? 'L' : 'M') + X(p[1]).toFixed(1) + ' ' + Y(p[0]).toFixed(1)).join('');
-    const M = D.map;
-    M.dry.forEach(d => svg.append(sv('path', { class: 'm-dry', d: rectD(d.rect) })));
-    M.water.forEach(wt => svg.append(sv('path', { class: 'm-water', 'fill-rule': 'evenodd', d: wt.ring ? rectD(wt.ring[0]) + rectD(wt.ring[1]) : rectD(wt.rect) })));
-    svg.append(sv('path', { class: 'm-river', d: lineD(M.river) }));
-    svg.append(sv('path', { class: 'm-wall', d: rectD(M.water[1].ring[1]) }));
-    M.roads.forEach(r => svg.append(sv('path', { class: 'm-road', d: lineD(r) })));
-    svg.append(sv('path', { class: 'm-grand', d: lineD(M.grand) }));
-    svg.append(sv('path', { class: 'm-small', d: lineD(M.small) }));
-
-    M.labels.forEach(l => {
-      const g = sv('g', { class: 'geo' }, sv('text', { class: l.town ? 'town' : '', y: 4 }));
-      g.firstChild.textContent = l.t; svg.append(g);
-      geos.push({ g, x: X(l.lon), y: Y(l.lat), z: l.z });
-    });
-    T.forEach(t => {
-      const lp = { r: [11, 4, 'start'], l: [-11, 4, 'end'], t: [0, -11, 'middle'], b: [0, 21, 'middle'] }[t.lab || 'r'];
-      const txt = sv('text', { class: 'lbl', x: lp[0], y: lp[1], 'text-anchor': lp[2] }); txt.textContent = t.short || t.name;
-      const g = sv('g', { class: 'mk t' + t.tier, 'data-id': t.id },
-        sv('circle', { class: 'hit', r: 19 }), sv('circle', { class: 'halo', r: 12 }),
-        sv('rect', { class: 'dot', x: -4.5, y: -4.5, width: 9, height: 9, transform: 'rotate(45)' }), txt);
-      svg.append(g);
-      marks.push({ g, t, x: X(t.lon), y: Y(t.lat), z: t.id in LBL_Z ? LBL_Z[t.id] : TIER_Z[t.tier] });
-    });
-    meG = sv('g', { class: 'me', style: 'display:none' }, sv('circle', { class: 'acc', r: 1 }), sv('circle', { class: 'core', r: 7 }));
-    svg.append(meG);
-    paintMarks();
-
-    /* жесты: один палец двигает, два масштабируют, короткое касание выбирает храм */
-    const pts = new Map(); let downId = null, moved = 0, pinch = 0;
-    svg.addEventListener('pointerdown', e => {
-      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pts.size === 1) { const m = e.target.closest && e.target.closest('.mk'); downId = m ? m.getAttribute('data-id') : null; moved = 0; }
-      if (pts.size === 2) { const a = [...pts.values()]; pinch = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); downId = null; }
-    });
-    svg.addEventListener('pointermove', e => {
-      const p = pts.get(e.pointerId); if (!p) return;
-      const r = svg.getBoundingClientRect(), u = view.w / r.width, dx = e.clientX - p.x, dy = e.clientY - p.y;
-      if (pts.size === 1) { moved += Math.abs(dx) + Math.abs(dy); view.x -= dx * u; view.y -= dy * u; }
-      p.x = e.clientX; p.y = e.clientY;
-      if (pts.size === 2) {
-        const a = [...pts.values()], d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
-        if (pinch > 0 && d > 0) zoomAt((a[0].x + a[1].x) / 2, (a[0].y + a[1].y) / 2, d / pinch, true);
-        pinch = d;
-      }
-      schedule();
-    });
-    const up = e => {
-      if (!pts.has(e.pointerId)) return;
-      pts.delete(e.pointerId); pinch = 0;
-      if (e.type === 'pointerup' && pts.size === 0 && moved < 9) selectOnMap(downId);
-      downId = null;
-    };
-    svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up); svg.addEventListener('pointerleave', up);
-    svg.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.2 : 1 / 1.2); }, { passive: false });
-    $('#z-in').addEventListener('click', () => zoomCenter(1.6));
-    $('#z-out').addEventListener('click', () => zoomCenter(1 / 1.6));
-    let wide = false;
-    $('#z-fit').addEventListener('click', () => { wide = !wide; if (wide) fitBox([B.lat0, B.lat1, B.lon0, B.lon1], 1.04); else fitBox(D.map.core, 1.02); });
-    $('#z-me').addEventListener('click', () => { if (pos && onMap(pos)) centerOn(pos, 90); });
-    $('#kingchip').addEventListener('click', () => setKing(null));
-    window.addEventListener('resize', applyView);
-  }
-  let raf = 0;
-  function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; applyView(); }); }
-  function zoomAt(cx, cy, f, silent) {
-    const r = svg.getBoundingClientRect(); if (!r.width) return;
-    const u = view.w / r.width, mx = view.x + (cx - r.left) * u, my = view.y + (cy - r.top) * u;
-    view.w = Math.max(16, Math.min(MW * 1.7, view.w / f));
-    const u2 = view.w / r.width;
-    view.x = mx - (cx - r.left) * u2; view.y = my - (cy - r.top) * u2;
-    if (!silent) applyView();
-  }
-  function zoomCenter(f) { const r = svg.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, f); }
-  function fitBox(b, pad) {
-    const r = svg.getBoundingClientRect(); if (!r.width) return;
-    const x0 = X(b[2]), x1 = X(b[3]), y0 = Y(b[1]), y1 = Y(b[0]);
-    view.w = Math.max(x1 - x0, (y1 - y0) * r.width / r.height, 22) * (pad || 1.15);
-    view.x = (x0 + x1) / 2 - view.w / 2; view.y = (y0 + y1) / 2 - view.w * r.height / r.width / 2;
-    applyView();
-  }
-  function centerOn(p, w) {
-    const r = svg.getBoundingClientRect(); if (!r.width) return;
-    if (w) view.w = w;
-    view.x = X(p.lon) - view.w / 2; view.y = Y(p.lat) - view.w * r.height / r.width / 2;
-    applyView();
-  }
-  function applyView() {
-    const r = svg.getBoundingClientRect(); if (!r.width || !r.height) return;
-    const vh = view.w * r.height / r.width;
-    view.x = Math.max(-view.w / 2, Math.min(MW - view.w / 2, view.x));
-    view.y = Math.max(-vh / 2, Math.min(MH - vh / 2, view.y));
-    svg.setAttribute('viewBox', view.x.toFixed(2) + ' ' + view.y.toFixed(2) + ' ' + view.w.toFixed(2) + ' ' + vh.toFixed(2));
-    const u = view.w / r.width, z = 1 / u;
-    marks.forEach(m => {
-      m.g.setAttribute('transform', 'translate(' + m.x.toFixed(1) + ' ' + m.y.toFixed(1) + ') scale(' + u.toFixed(4) + ')');
-      m.g.classList.toggle('nolbl', z < m.z && state.sel !== m.t.id && !(state.king && state.king.temples.includes(m.t.id)));
-    });
-    geos.forEach(g => { g.g.style.display = z >= g.z ? '' : 'none'; g.g.setAttribute('transform', 'translate(' + g.x.toFixed(1) + ' ' + g.y.toFixed(1) + ') scale(' + u.toFixed(4) + ')'); });
-    /* масштабная линейка: подбираем круглое число метров шириной 50–110 px */
-    const pxPerM = z / M_PER_U, step = [100, 200, 500, 1000, 2000, 5000, 10000].find(s => s * pxPerM >= 50) || 10000;
-    $('#scale-bar').style.width = Math.round(step * pxPerM) + 'px';
-    $('#scale-t').textContent = step < 1000 ? step + ' м' : (step / 1000) + ' км';
-    drawMe();
-  }
-  function drawMe() {
-    if (!meG) return;
-    const show = pos && pos.src === 'gps' && onMap(pos);
-    meG.style.display = show ? '' : 'none';
-    if (!show) return;
-    const r = svg.getBoundingClientRect(); if (!r.width) return;
-    const u = view.w / r.width;
-    meG.setAttribute('transform', 'translate(' + X(pos.lon).toFixed(1) + ' ' + Y(pos.lat).toFixed(1) + ')');
-    meG.children[0].setAttribute('r', Math.max(pos.acc / M_PER_U, 9 * u).toFixed(2));
-    meG.children[1].setAttribute('r', (7 * u).toFixed(3));
-  }
-  function paintMarks() {
-    marks.forEach(m => {
-      m.g.classList.toggle('vis', !!visited[m.t.id]);
-      m.g.classList.toggle('sel', state.sel === m.t.id);
-      m.g.classList.toggle('hi', !!state.king && state.king.temples.includes(m.t.id));
-      m.g.classList.toggle('dim', !!state.king && !state.king.temples.includes(m.t.id));
-    });
-  }
-  function selectOnMap(id) {
-    state.sel = id || null; paintMarks();
-    const card = $('#mapcard'); card.textContent = '';
-    $('#v-map').classList.toggle('lifted', !!id);
-    card.hidden = !id;
-    if (id) {
-      const t = byId[id];
-      const meta = [t.kingName, t.built];
-      if (pos && !farFromPark()) meta.push(currentTemple() === t ? 'ты здесь' : fmtDist(dist(pos, t)) + (pos.src === 'manual' ? ' от отмеченного места' : ' от тебя'));
-      card.append(h('h3', { text: t.short || t.name }),
-        h('div', { class: 'acts' }, h('button', { class: 'btn primary', type: 'button', onclick: () => openTemple(id) }, 'Открыть'),
-          h('button', { class: 'btn x', type: 'button', 'aria-label': 'Закрыть', onclick: () => selectOnMap(null) }, '×')),
-        h('div', { class: 'meta', text: meta.join(' · ') }));
-    }
-    applyView();
-  }
-  function setKing(k) {
-    state.king = k && k.temples.length ? k : null;
-    const chip = $('#kingchip'); chip.hidden = !state.king;
-    if (state.king) {
-      chip.textContent = state.king.name + ' · ' + state.king.temples.length + ' ✕';
-      const ts = state.king.temples.map(id => byId[id]);
-      const m = 0.006;
-      go('map');
-      fitBox([Math.min(...ts.map(t => t.lat)) - m, Math.max(...ts.map(t => t.lat)) + m, Math.min(...ts.map(t => t.lon)) - m, Math.max(...ts.map(t => t.lon)) + m], 1.25);
-    }
-    selectOnMap(null);
-  }
-  function showOnMap(id) {
-    go('map'); const t = byId[id];
-    centerOn(t, Math.min(view.w, 130)); selectOnMap(id);
-  }
-
   /* ---------- вкладки и адрес ---------- */
   function setHash(name) { try { history.replaceState(null, '', '#' + name); } catch (e) { /* в песочнице адрес может быть недоступен */ } }
   function go(tab) {
     if (!TABS.includes(tab)) tab = 'map';
     closeSheet(true);
+    if (state.tab === 'camera' && tab !== 'camera') AG.cam.leave();
     state.tab = tab;
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + tab));
     document.querySelectorAll('.tabs button').forEach(b => { if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-    if (tab === 'map') applyView();
+    if (tab === 'map') AG.map.resize();
     if (tab === 'temples') renderList();
     if (tab === 'day') renderDay();
-    if (tab === 'camera') refreshCam();
+    if (tab === 'camera') AG.cam.enter();
     setHash(tab);
   }
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
@@ -334,16 +168,16 @@
   }
   window.addEventListener('hashchange', route);
 
-  /* ---------- список храмов ---------- */
+  /* ---------- список ---------- */
   function renderList() {
     const root = $('#temples-root'); const keep = document.activeElement && document.activeElement.id === 'find';
     root.textContent = '';
     const done = T.filter(t => visited[t.id]).length;
-    root.append(h('div', null, h('div', { class: 'eyebrow', text: T.length + ' храмов · посещено ' + done }), h('h1', { class: 'title', text: 'Храмы' })));
-    const find = h('input', { class: 'field', id: 'find', type: 'search', placeholder: 'Найти храм или короля', 'aria-label': 'Поиск по храмам', value: state.q, autocomplete: 'off' });
+    root.append(h('div', null, h('div', { class: 'eyebrow', text: T.length + ' мест · посещено ' + done }), h('h1', { class: 'title', text: 'Храмы' })));
+    const find = h('input', { class: 'field', id: 'find', type: 'search', placeholder: 'Найти храм, короля или стиль', 'aria-label': 'Поиск по храмам', value: state.q, autocomplete: 'off' });
     find.addEventListener('input', () => { state.q = find.value; fill(); });
     const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Порядок' },
-      h('button', { type: 'button', 'aria-pressed': String(state.sort === 'group'), onclick: () => setSort('group') }, 'По кругам'),
+      h('button', { type: 'button', 'aria-pressed': String(state.sort === 'group'), onclick: () => setSort('group') }, 'По районам'),
       h('button', { type: 'button', 'aria-pressed': String(state.sort === 'near'), onclick: () => setSort('near') }, 'Рядом'));
     const body = h('div', { class: 'rows' });
     root.append(find, seg, body);
@@ -352,15 +186,15 @@
       return h('button', { class: 'trow' + (visited[t.id] ? ' vis' : '') + (currentTemple() === t ? ' here' : ''), type: 'button', onclick: () => openTemple(t.id) },
         h('span', { class: 'mark' }), h('span', { class: 'nm', text: t.name }),
         h('span', { class: 'rt', text: d != null ? (d < 5 ? 'здесь' : fmtDist(d)) : '≈ ' + fmtDur(t.dur) }),
-        h('span', { class: 'sub', text: t.kingName + ' · ' + t.built }));
+        h('span', { class: 'sub', text: [t.kind && t.kind !== 'temple' ? KINDS[t.kind] : null, t.kingName, t.built].filter(Boolean).join(' · ') }));
     }
     function fill() {
       body.textContent = '';
       const q = state.q.trim().toLowerCase();
-      const ok = t => !q || (t.name + ' ' + t.latin + ' ' + t.kingName + ' ' + t.style).toLowerCase().includes(q);
+      const ok = t => !q || (t.name + ' ' + t.latin + ' ' + (t.kingName || '') + ' ' + (t.style || '') + ' ' + (KINDS[t.kind] || '')).toLowerCase().includes(q);
       if (state.sort === 'near') {
         if (!pos || farFromPark()) {
-          body.append(h('p', { class: 'muted small', style: 'padding:10px 0', text: pos ? 'Ты далеко от Ангкора, поэтому список идёт в порядке объезда.' : (CAN_GPS ? 'Включи геопозицию в шапке, и список выстроится по расстоянию от тебя.' : 'Открой карточку храма, в котором находишься, и нажми «Я здесь». Список выстроится по расстоянию от него.') }));
+          body.append(h('p', { class: 'muted small', style: 'padding:10px 0', text: pos ? 'Ты далеко от Ангкора, поэтому список идёт по районам.' : (CAN_GPS ? 'Включи геопозицию в шапке, и список выстроится по расстоянию от тебя.' : 'Открой карточку храма, в котором находишься, и нажми «Я здесь». Список выстроится по расстоянию от него.') }));
           T.filter(ok).forEach(t => body.append(row(t)));
         } else nearest().filter(n => ok(n.t)).forEach(n => body.append(row(n.t, n.d)));
       } else {
@@ -377,7 +211,7 @@
   }
 
   /* ---------- голос ---------- */
-  const Voice = { kind: null, t: null, on: false };
+  const Voice = { kind: null, t: null, on: false, queue: [] };
   function initVoice() {
     const done = () => { if (!Voice.kind && !IN_CLAUDE && 'speechSynthesis' in window) Voice.kind = 'web'; refreshVoice(); };
     if (!HAS_CLAUDE) return done();
@@ -392,24 +226,29 @@
       Voice.on = true; refreshVoice();
       Voice.t.speak(paras.map(text => ({ text: text.slice(0, 1900), language: 'ru' }))).catch(() => {}).then(() => { Voice.on = false; refreshVoice(); });
     } else if (Voice.kind === 'web') {
-      const u = new SpeechSynthesisUtterance(paras.join(' ')); u.lang = 'ru-RU';
-      u.onend = u.onerror = () => { Voice.on = false; refreshVoice(); };
-      speechSynthesis.cancel(); speechSynthesis.speak(u); Voice.on = true; refreshVoice();
+      /* по абзацу за раз: длинные тексты браузер обрывает */
+      Voice.queue = paras.slice(); Voice.on = true; refreshVoice();
+      const next = () => {
+        if (!Voice.on || !Voice.queue.length) { Voice.on = false; refreshVoice(); return; }
+        const u = new SpeechSynthesisUtterance(Voice.queue.shift()); u.lang = 'ru-RU'; u.onend = next; u.onerror = () => { Voice.on = false; refreshVoice(); };
+        speechSynthesis.speak(u);
+      };
+      speechSynthesis.cancel(); next();
     }
   }
   function stopVoice() {
+    Voice.on = false; Voice.queue = [];
     try { if (Voice.kind === 'claude') Voice.t.stop(); else if (Voice.kind === 'web') speechSynthesis.cancel(); } catch (e) { /* нечего останавливать */ }
-    Voice.on = false; refreshVoice();
+    refreshVoice();
   }
   function refreshVoice() {
-    const b = $('#listen'); if (!b) return;
-    b.hidden = !Voice.kind; b.textContent = Voice.on ? 'Остановить' : 'Слушать';
+    document.querySelectorAll('[data-listen]').forEach(b => { b.hidden = !Voice.kind; b.textContent = Voice.on ? 'Остановить' : 'Слушать'; });
   }
 
-  /* ---------- Claude: распознавание и вопросы ---------- */
+  /* ---------- Claude внутри приложения Claude: вопросы и распознавание ---------- */
   const AI = { ready: false, kind: null, sample: null, images: false };
   function initAI() {
-    const done = () => { AI.ready = true; refreshCam(); refreshAsk(); };
+    const done = () => { AI.ready = true; refreshAsk(); AG.cam.onAI(); };
     if (!HAS_CLAUDE) return done();
     window.claude.use('sample').then(sm => {
       if (!sm) return done();
@@ -418,12 +257,10 @@
     }, done);
   }
   async function ask(prompt, blob) {
-    if (AI.kind === 'claude') {
-      const opts = { modelTier: 'default', cache: false }; if (blob) opts.images = [blob];
-      const r = await AI.sample(prompt, opts);
-      return (r && r.text) || '';
-    }
-    throw { code: 'no_ai' };
+    if (AI.kind !== 'claude') throw { code: 'no_ai' };
+    const opts = { modelTier: 'default', cache: false }; if (blob) opts.images = [blob];
+    const r = await AI.sample(prompt, opts);
+    return (r && r.text) || '';
   }
   function aiError(e) {
     const c = e && e.code;
@@ -432,25 +269,18 @@
     if (c === 'no_ai') return 'Распознавание сейчас недоступно.';
     return 'Не получилось' + (e && e.message ? ': ' + e.message : '') + '. Проверь связь и повтори.';
   }
-  function aiHint() {
-    if (!AI.ready) return 'Подключаю распознавание…';
-    if (!AI.kind) return IN_CLAUDE ? 'Распознавание сейчас недоступно: Claude не ответил этой странице. Открой её заново из приложения Claude.' : 'Распознавание на телефоне, без сети, ещё в разработке. Пока место определяет GPS: строка в шапке.';
-    if (!AI.images) return 'Claude подключён, но в этом окне не принимает изображения.';
-    return '';
-  }
 
-  /* ---------- карточка храма ---------- */
+  /* ---------- карточка ---------- */
   function openTemple(id) {
     const t = byId[id]; if (!t) return;
     stopVoice();
-    if (state.tab === 'map') { /* остаёмся на карте под карточкой */ }
     state.open = id;
     const sh = $('#sheet'); sh.textContent = ''; sh.hidden = false; sh.scrollTop = 0;
     setHash(id);
 
     const visBtn = h('button', { class: 'btn', type: 'button' });
     const paintVis = () => { visBtn.textContent = visited[id] ? '✓ Был здесь' : 'Отметить посещённым'; visBtn.classList.toggle('on', !!visited[id]); };
-    visBtn.addEventListener('click', () => { if (visited[id]) delete visited[id]; else visited[id] = Date.now(); store.set('visited', visited); paintVis(); paintMarks(); });
+    visBtn.addEventListener('click', () => { if (visited[id]) delete visited[id]; else visited[id] = Date.now(); store.set('visited', visited); paintVis(); AG.map.redraw(); });
     paintVis();
 
     const hereBtn = h('button', { class: 'btn', type: 'button' });
@@ -469,14 +299,24 @@
     paintWhere();
 
     const txt = h('div', { class: 'txt' });
-    const paras = () => (depth === 's' ? [t.s] : depth === 'm' ? [t.m] : t.l);
-    const paintTxt = () => { txt.textContent = ''; paras().forEach(p => txt.append(h('p', { text: p }))); seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.d === depth))); };
+    const spoken = () => (depth === 's' ? [t.s] : depth === 'm' ? [t.m] : paragraphs(t));
+    const paintTxt = () => {
+      txt.textContent = '';
+      if (depth === 's') txt.append(h('p', { text: t.s }));
+      else if (depth === 'm') txt.append(h('p', { text: t.m }));
+      else (t.l || []).forEach(x => {
+        if (typeof x === 'string') txt.append(h('p', { text: x }));
+        else { if (x.h) txt.append(h('h3', { text: x.h })); (x.p || []).forEach(p => txt.append(h('p', { text: p }))); }
+      });
+      seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.d === depth)));
+    };
     const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Подробность рассказа' },
       [['s', '30 секунд'], ['m', '3 минуты'], ['l', 'Подробно']].map(o => h('button', { type: 'button', 'data-d': o[0], onclick: () => { depth = o[0]; store.set('depth', depth); stopVoice(); paintTxt(); } }, o[1])));
     paintTxt();
-    const listen = h('button', { class: 'btn quiet', id: 'listen', type: 'button', hidden: true, onclick: () => speak([t.name + '.'].concat(paras())) }, 'Слушать');
+    const listen = h('button', { class: 'btn quiet', 'data-listen': '1', type: 'button', hidden: true, onclick: () => speak([t.name + '.'].concat(spoken())) }, 'Слушать');
 
-    const near = T.filter(o => o !== t).map(o => ({ t: o, d: dist(t, o) })).sort((a, b) => a.d - b.d).slice(0, 4);
+    const near = T.filter(o => o !== t).map(o => ({ t: o, d: dist(t, o) })).sort((a, b) => a.d - b.d).slice(0, 5);
+    const kids = T.filter(o => o.parent === id);
     const note = h('textarea', { class: 'field', id: 'note', placeholder: 'Что запомнилось, что доснять, куда вернуться', 'aria-label': 'Заметки о храме' });
     note.value = notes[id] || '';
     note.addEventListener('input', () => { if (note.value.trim()) notes[id] = note.value; else delete notes[id]; store.set('notes', notes); });
@@ -488,7 +328,7 @@
       const q = askIn.value.trim(); if (!q || askBtn.disabled) return;
       askBtn.disabled = true; askOut.hidden = false; askOut.className = 'answer muted'; askOut.textContent = 'Думаю…';
       try {
-        const a = await ask('Ты гид по храмам Ангкора. Посетитель стоит в храме «' + t.name + '» (' + t.latin + '). Справка о храме: ' + t.m + '\n\nВопрос посетителя: ' + q + '\n\nОтветь по-русски, обращаясь на «ты», коротко и по делу, не больше 120 слов. Если точно не знаешь, так и скажи.');
+        const a = await ask('Ты гид по храмам Ангкора. Посетитель стоит в месте «' + t.name + '» (' + t.latin + '). Справка: ' + t.m + '\n\nВопрос посетителя: ' + q + '\n\nОтветь по-русски, обращаясь на «ты», коротко и по делу, не больше 120 слов. Если точно не знаешь, так и скажи.');
         askOut.className = 'answer'; askOut.textContent = a.trim() || 'Ответ пустой. Попробуй спросить иначе.';
       } catch (e) { askOut.className = 'answer status bad'; askOut.textContent = aiError(e); }
       askBtn.disabled = false;
@@ -496,35 +336,40 @@
     askBtn.addEventListener('click', doAsk);
     askIn.addEventListener('keydown', e => { if (e.key === 'Enter') doAsk(); });
     const askBox = h('div', { id: 'ask-box', hidden: true, style: 'display:flex;flex-direction:column;gap:10px' },
-      h('h2', { class: 'sec-h', text: 'Спросить про этот храм' }), askIn, h('div', { class: 'row-btns' }, askBtn), askOut);
+      h('h2', { class: 'sec-h', text: 'Спросить про это место' }), askIn, h('div', { class: 'row-btns' }, askBtn), askOut);
 
+    const ticket = t.ticket === 'separate' ? ' · отдельный билет' : t.ticket === 'free' ? ' · без билета' : '';
     sh.append(
       h('div', { class: 'sheet-bar' },
         h('button', { class: 'btn quiet', type: 'button', onclick: () => closeSheet() }, '← Назад'),
-        h('button', { class: 'btn quiet', type: 'button', onclick: () => showOnMap(id) }, 'На схеме')),
+        h('button', { class: 'btn quiet', type: 'button', onclick: () => AG.map.showOn(id) }, 'На карте')),
       h('div', { class: 'pad' },
         h('div', { class: 'hero' },
-          h('div', { class: 'eyebrow', text: GROUPS[t.group] + ' · стиль ' + t.style }),
+          h('div', { class: 'eyebrow', text: [GROUPS[t.group], t.kind && t.kind !== 'temple' ? KINDS[t.kind] : null, t.style ? 'стиль ' + t.style : null].filter(Boolean).join(' · ') }),
           h('h1', { class: 'title', text: t.name }),
           h('div', { class: 'latin', text: t.latin })),
         h('dl', { class: 'facts' },
-          h('dt', { text: 'Построен' }), h('dd', { text: t.built + ', ' + t.kingName }),
-          t.faith !== '—' ? [h('dt', { text: 'Посвящён' }), h('dd', { text: t.faith })] : null,
-          h('dt', { text: 'Открыт' }), h('dd', { text: hoursText(t) + ' · на осмотр ≈ ' + fmtDur(t.dur) }),
-          h('dt', { text: 'Свет' }), h('dd', { text: t.light })),
+          t.built ? [h('dt', { text: 'Построен' }), h('dd', { text: [t.built, t.kingName].filter(Boolean).join(', ') })] : null,
+          t.faith && t.faith !== '—' ? [h('dt', { text: 'Посвящён' }), h('dd', { text: t.faith })] : null,
+          h('dt', { text: 'Открыт' }), h('dd', { text: hoursText(t) + ' · на осмотр ≈ ' + fmtDur(t.dur) + ticket }),
+          t.light ? [h('dt', { text: 'Когда' }), h('dd', { text: t.light })] : null,
+          t.parent && byId[t.parent] ? [h('dt', { text: 'Где' }), h('dd', null, h('button', { class: 'chip', type: 'button', onclick: () => openTemple(t.parent) }, byId[t.parent].name))] : null),
         whereLine,
         h('div', { class: 'row-btns' }, visBtn, hereBtn,
-          h('button', { class: 'btn', type: 'button', onclick: () => { camPreset = id; go('camera'); } }, 'Сверить по фото')),
+          h('button', { class: 'btn', type: 'button', onclick: () => { AG.cam.preset(id); go('camera'); } }, 'Камера')),
         seg, txt, h('div', { class: 'row-btns' }, listen),
-        t.pts.length ? [h('h2', { class: 'sec-h', text: 'Что смотреть' }),
+        t.pts && t.pts.length ? [h('h2', { class: 'sec-h', text: 'Что смотреть' }),
           h('div', { class: 'pts' }, t.pts.map(p => h('div', { class: 'pt' }, h('h4', { text: p.t }), h('div', { class: 'w', text: p.w }), h('p', { text: p.d }))))] : null,
-        t.tips.length ? [h('h2', { class: 'sec-h', text: 'Практика' }), h('ul', { class: 'tips' }, t.tips.map(x => h('li', { text: x })))] : null,
+        t.tips && t.tips.length ? [h('h2', { class: 'sec-h', text: 'Практика' }), h('ul', { class: 'tips' }, t.tips.map(x => h('li', { text: x })))] : null,
+        kids.length ? [h('h2', { class: 'sec-h', text: 'Внутри' }), h('div', { class: 'chips' }, kids.map(k => h('button', { class: 'chip', type: 'button', onclick: () => openTemple(k.id) }, label(k))))] : null,
         h('h2', { class: 'sec-h', text: 'Рядом' }),
-        h('div', { class: 'chips' }, near.map(n => h('button', { class: 'chip', type: 'button', onclick: () => openTemple(n.t.id) }, (n.t.short || n.t.name) + ' · ' + fmtDist(n.d)))),
+        h('div', { class: 'chips' }, near.map(n => h('button', { class: 'chip', type: 'button', onclick: () => openTemple(n.t.id) }, label(n.t) + ' · ' + fmtDist(n.d)))),
         h('div', { class: 'row-btns' },
           h('a', { class: 'btn', href: 'https://www.google.com/maps/search/?api=1&query=' + t.lat + ',' + t.lon, target: '_blank', rel: 'noopener' }, 'Открыть в Google Maps')),
         askBox,
-        h('h2', { class: 'sec-h', text: 'Мои заметки' }), note
+        h('h2', { class: 'sec-h', text: 'Мои заметки' }), note,
+        t.sources && t.sources.length ? [h('h2', { class: 'sec-h', text: 'Источники' }),
+          h('ul', { class: 'srcs' }, t.sources.filter(x => x && /^https:\/\//.test(x.url || '')).map(x => h('li', null, h('a', { href: x.url, target: '_blank', rel: 'noopener', text: x.title || x.url }))))] : null
       ));
     refreshVoice(); refreshAsk();
   }
@@ -537,150 +382,46 @@
       setHash(state.tab);
       if (state.tab === 'temples') renderList();
       if (state.tab === 'day') renderDay();
-      if (state.tab === 'map') applyView();
+      if (state.tab === 'map') AG.map.redraw();
     }
   }
 
   /* ---------- эпохи ---------- */
+  function kingTemples(e) {
+    const own = T.filter(t => t.king === e.id);
+    (e.temples || []).forEach(id => { if (byId[id] && !own.includes(byId[id])) own.push(byId[id]); });
+    return own.sort((a, b) => (a.tier || 3) - (b.tier || 3));
+  }
   function renderTimeline() {
     const root = $('#timeline-root');
     root.append(h('div', null, h('div', { class: 'eyebrow', text: '802–1431 и после' }), h('h1', { class: 'title', text: 'Эпохи' })),
-      h('p', { class: 'muted', text: 'Шесть веков строительства по порядку. Нажми на храм, чтобы открыть карточку, или покажи все постройки короля на схеме.' }));
+      h('p', { class: 'muted', text: 'Шесть веков строительства по порядку. Нажми на храм, чтобы открыть карточку, или покажи все постройки короля на карте.' }));
     const tl = h('div', { class: 'tl' });
     D.timeline.forEach(e => {
-      const isK = e.type === 'king';
+      const isK = e.type === 'king', ts = isK ? kingTemples(e) : [];
       tl.append(h('div', { class: 'tl-item' + (isK ? '' : ' ev') },
         h('div', { class: 'yr', text: e.y }),
         h('div', null,
           h('h3', { text: e.name }), h('div', { class: 'yrs', text: e.years + (e.tag ? ' · ' + e.tag : '') }), h('p', { text: e.text }),
-          isK && e.temples.length ? h('div', { class: 'chips' },
-            e.temples.map(id => h('button', { class: 'chip', type: 'button', onclick: () => openTemple(id) }, byId[id].short || byId[id].name)),
-            h('button', { class: 'chip', type: 'button', style: 'color:var(--accent);border-color:var(--accent)', onclick: () => setKing(e) }, 'На схеме →')) : null)));
+          ts.length ? h('div', { class: 'chips' },
+            ts.map(t => h('button', { class: 'chip', type: 'button', onclick: () => openTemple(t.id) }, label(t))),
+            h('button', { class: 'chip', type: 'button', style: 'color:var(--accent);border-color:var(--accent)', onclick: () => AG.map.setKing({ name: e.name, temples: ts.map(t => t.id) }) }, 'На карте →')) : null)));
     });
     root.append(tl);
   }
 
-  /* ---------- камера ---------- */
-  let camFile = null, camPreset = null, camBusy = false;
-  function buildCamera() {
-    const root = $('#camera-root');
-    const pick = (id, label, cap, cls) => {
-      const inp = h('input', { type: 'file', id, accept: 'image/*', 'aria-label': label }); if (cap) inp.setAttribute('capture', 'environment');
-      inp.addEventListener('change', () => { if (inp.files && inp.files[0]) setShot(inp.files[0]); inp.value = ''; });
-      return h('label', { class: 'btn filebtn ' + cls }, label, inp);
-    };
-    const sel = h('select', { class: 'field', id: 'cam-loc', 'aria-label': 'Где ты сейчас' }, h('option', { value: '' }, 'Не знаю, где я'),
-      T.map(t => h('option', { value: t.id }, t.name)));
-    root.append(
-      h('div', null, h('div', { class: 'eyebrow', text: 'Сверка по фото' }), h('h1', { class: 'title', text: 'Камера' })),
-      h('p', { class: 'muted', text: IN_CLAUDE ? 'Сними храм, башню или барельеф. Claude определит, что в кадре, и сверит это с местом, где ты находишься.' : 'Сними храм, башню или барельеф: приложение определит, что в кадре, и сверит это с местом, где ты находишься. Снимок не покидает телефон.' }),
-      h('div', { class: 'shot', id: 'shot' }, 'Снимка пока нет'),
-      h('div', { class: 'row-btns' }, pick('cam-shot', 'Сфотографировать', true, 'primary'), pick('cam-pick', 'Выбрать из галереи', false, '')),
-      h('div', { id: 'cam-locbox' }, h('label', { class: 'lbl', for: 'cam-loc', text: 'С чем сверять' }), sel, h('p', { class: 'status', id: 'cam-gps', hidden: true })),
-      h('div', null, h('label', { class: 'lbl', for: 'cam-q', text: 'Вопрос к кадру, если есть' }),
-        h('input', { class: 'field', id: 'cam-q', type: 'text', placeholder: 'Что это за сцена? Кто эти фигуры?', autocomplete: 'off' })),
-      h('div', { class: 'row-btns' }, h('button', { class: 'btn primary', id: 'cam-go', type: 'button', disabled: true, onclick: runCam }, 'Сверить')),
-      h('p', { class: 'status', id: 'cam-status' }),
-      h('div', { id: 'cam-out', style: 'display:flex;flex-direction:column;gap:12px' }));
-  }
-  function setShot(file) {
-    camFile = file;
-    const box = $('#shot'); box.textContent = ''; box.classList.add('has');
-    const im = h('img', { alt: 'Выбранный снимок' }); const url = URL.createObjectURL(file);
-    im.onload = () => URL.revokeObjectURL(url);
-    im.onerror = () => { box.classList.remove('has'); box.textContent = 'Этот файл не открывается как изображение. Попробуй JPEG или PNG.'; camFile = null; refreshCam(); };
-    im.src = url; box.append(im);
-    $('#cam-out').textContent = '';
-    refreshCam();
-  }
-  function refreshCamLoc() {
-    const sel = $('#cam-loc'); if (!sel) return;
-    const gps = pos && pos.src === 'gps', line = $('#cam-gps');
-    sel.hidden = !!gps; line.hidden = !gps;
-    if (gps) {
-      const cur = currentTemple(), n = nearest()[0];
-      line.textContent = farFromPark() ? 'По GPS ты далеко от Ангкора: ' + fmtDist(dist(pos, byId['angkor-wat'])) + '.' : cur ? 'По GPS ты здесь: ' + cur.name + '.' : 'По GPS ближайший храм: ' + n.t.name + ', ' + fmtDist(n.d) + '.';
-    }
-  }
-  function refreshCam() {
-    const goBtn = $('#cam-go'); if (!goBtn) return;
-    if (camPreset) { $('#cam-loc').value = camPreset; camPreset = null; }
-    else if (!$('#cam-loc').value && pos && pos.src === 'manual') $('#cam-loc').value = pos.id;
-    refreshCamLoc();
-    const hint = aiHint();
-    goBtn.disabled = camBusy || !camFile || !!hint;
-    const st = $('#cam-status');
-    if (!camBusy) { st.className = 'status'; st.textContent = hint || (camFile ? '' : 'Сначала сделай или выбери снимок.'); }
-  }
-  function shrink(file) {
-    return new Promise((res, rej) => {
-      const url = URL.createObjectURL(file), im = new Image();
-      im.onload = () => {
-        const k = Math.min(1, 1400 / Math.max(im.naturalWidth, im.naturalHeight));
-        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
-        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
-        c.toBlob(b => (b ? res(b) : rej(new Error('не удалось сжать снимок'))), 'image/jpeg', 0.85);
-      };
-      im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('снимок не читается')); };
-      im.src = url;
-    });
-  }
-  function camContext() {
-    if (pos && pos.src === 'gps') {
-      const cur = currentTemple(), n = nearest().slice(0, 3);
-      const txt = farFromPark()
-        ? 'GPS посетителя: ' + pos.lat.toFixed(4) + ', ' + pos.lon.toFixed(4) + '. Это далеко от Ангкора (' + fmtDist(dist(pos, byId['angkor-wat'])) + '), так что снимок, вероятно, сделан раньше или это не Ангкор.'
-        : 'GPS посетителя: ' + pos.lat.toFixed(5) + ', ' + pos.lon.toFixed(5) + ', точность около ' + Math.round(pos.acc) + ' м. Ближайшие храмы по GPS: ' + n.map(x => x.t.name + ' — ' + fmtDist(x.d)).join('; ') + '.';
-      return { kind: 'gps', id: cur ? cur.id : null, near: n[0], far: farFromPark(), txt };
-    }
-    const id = $('#cam-loc').value;
-    if (id) return { kind: 'manual', id, txt: 'Посетитель сам отметил, что находится в храме: ' + byId[id].name + ' (id ' + id + ').' };
-    return { kind: 'none', id: null, txt: 'Данных о местоположении нет.' };
-  }
-  async function runCam() {
-    if (camBusy || !camFile) return;
-    const ctx = camContext(), q = $('#cam-q').value.trim(), st = $('#cam-status'), out = $('#cam-out');
-    camBusy = true; refreshCam(); out.textContent = ''; st.className = 'status'; st.textContent = 'Смотрю на снимок…';
-    try {
-      const blob = await shrink(camFile);
-      const prompt = 'Ты гид-эксперт по храмам Ангкора в Камбодже. На снимке кадр, который сделал посетитель. Определи, какой это храм и что именно в кадре.\n\n' +
-        'Храмы путеводителя (id — название):\n' + T.map(t => t.id + ' — ' + t.name + ' (' + t.latin + ')').join('\n') + '\n\n' +
-        'Местоположение: ' + ctx.txt + '\n' +
-        'Сверь изображение с местоположением. Если по одному снимку храм определить нельзя (мелкая деталь, барельеф, джунгли), опирайся на местоположение и прямо скажи об этом. Если на снимке вообще не Ангкор, скажи это.\n' +
-        (q ? 'Вопрос посетителя: ' + q + '\n' : '') +
-        '\nОтветь только JSON, без пояснений и без markdown, по-русски, обращаясь на «ты»:\n' +
-        '{"temple_id": "id из списка или null", "temple_name": "название по-русски или пустая строка", "confidence": число от 0 до 1 — уверенность по самому снимку, "spot": "где в храме сделан кадр, если понятно, иначе пустая строка", "what": "что в кадре, 2–4 предложения: сюжет, детали, на что обратить внимание", "answer": "ответ на вопрос посетителя или пустая строка"}';
-      const raw = await ask(prompt, blob);
-      let r = null; try { const m = raw.match(/\{[\s\S]*\}/); r = m ? JSON.parse(m[0]) : null; } catch (e) { r = null; }
-      st.textContent = '';
-      if (!r) { out.append(h('p', { class: 'answer', text: raw.trim() || 'Claude ничего не ответил. Попробуй ещё раз.' })); }
-      else showVerdict(r, ctx);
-    } catch (e) { st.className = 'status bad'; st.textContent = e && e.code ? aiError(e) : 'Не получилось: ' + ((e && e.message) || 'неизвестная ошибка') + '.'; }
-    camBusy = false; refreshCam();
-  }
-  function showVerdict(r, ctx) {
-    const out = $('#cam-out'), t = r.temple_id && byId[r.temple_id] ? byId[r.temple_id] : null;
-    const name = t ? t.name : (typeof r.temple_name === 'string' ? r.temple_name : '');
-    let cls = '', head, sub = '';
-    const agree = t && (ctx.id === t.id || (ctx.kind === 'gps' && !ctx.far && dist(pos, t) <= t.r * 1.5));
-    if (!t) { head = name ? 'Похоже на: ' + name : 'По снимку храм не определить'; sub = ctx.id ? 'По месту ты в храме «' + byId[ctx.id].name + '».' : 'Попробуй снять общий план: башню, ворота или фасад.'; }
-    else if (ctx.kind === 'none' || ctx.far) { head = 'Похоже на: ' + t.name; sub = ctx.far ? 'GPS показывает, что ты далеко от Ангкора, так что сверить с местом нельзя.' : 'Место не отмечено, сверить не с чем.'; }
-    else if (agree) { cls = 'ok'; head = 'Совпадает: ' + t.name; sub = ctx.kind === 'gps' ? 'Снимок и геопозиция говорят об одном месте.' : 'Снимок подтверждает отмеченное место.'; }
-    else { cls = 'bad'; head = 'Не совпадает'; sub = (ctx.id ? 'По месту ты в храме «' + byId[ctx.id].name + '»' : 'По GPS ближайший храм — ' + ctx.near.t.name + ' (' + fmtDist(ctx.near.d) + ')') + ', а кадр похож на «' + t.name + '».'; }
-    const conf = typeof r.confidence === 'number' && r.confidence >= 0 && r.confidence <= 1 ? 'Уверенность по снимку: ' + Math.round(r.confidence * 100) + '%' : '';
-    out.append(h('div', { class: 'verdict ' + cls }, h('div', null, h('b', { text: head }), h('span', { class: 'small muted', text: [sub, conf].filter(Boolean).join(' ') }))));
-    if (typeof r.spot === 'string' && r.spot.trim()) out.append(h('p', { class: 'small muted', text: 'Где это: ' + r.spot.trim() }));
-    if (typeof r.what === 'string' && r.what.trim()) out.append(h('p', { class: 'answer', text: r.what.trim() }));
-    if (typeof r.answer === 'string' && r.answer.trim()) out.append(h('div', { class: 'card' }, h('div', { class: 'eyebrow', text: 'Ответ на вопрос' }), h('p', { class: 'answer', text: r.answer.trim() })));
-    if (t) {
-      const btns = h('div', { class: 'row-btns' }, h('button', { class: 'btn primary', type: 'button', onclick: () => openTemple(t.id) }, 'Открыть: ' + (t.short || t.name)));
-      if (!(pos && pos.src === 'gps')) btns.append(h('button', { class: 'btn', type: 'button', onclick: e => { markHere(t.id); $('#cam-loc').value = t.id; e.target.textContent = '● Отмечено'; e.target.classList.add('on'); } }, 'Я здесь'));
-      out.append(btns);
-    }
-  }
-
   /* ---------- день ---------- */
   const START_OPTS = [285, 300, 330, 360, 390, 420, 450, 480, 540];
+  const routable = sp => (sp.id && byId[sp.id]) || (sp.label && sp.label.includes('Сием-Рип'));
+  /* Время и расстояние между двумя остановками маршрута по дорогам (из данных карты); null, если посчитать нельзя. */
+  function legBetween(R, a, b) {
+    const legs = MAPD.routes[R.id]; if (!legs) return null;
+    const seq = R.stops.filter(routable), ia = seq.indexOf(a), ib = seq.indexOf(b);
+    if (ia < 0 || ib <= ia || ib - 1 >= legs.length) return null;
+    let min = 0, km = 0, walk = true;
+    for (let i = ia; i < ib; i++) { min += legs[i].min; km += legs[i].km; walk = walk && legs[i].walk; }
+    return { min, km, walk };
+  }
   function renderDay() {
     const root = $('#day-root'); root.textContent = '';
     const sun = sunTimes(), dstr = sun.date.getUTCDate() + ' ' + ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'][sun.date.getUTCMonth()];
@@ -694,12 +435,11 @@
         h('div', null, h('span', { class: 'small muted', text: 'Закат' }), h('b', { text: fmtTime(sun.set) }))),
         h('p', { class: 'small muted', text: 'Небо светлеет минут за 25 до восхода. У прудов Ангкор-Вата места занимают к ' + fmtTime(sun.rise - 65) + '.' })));
 
-    /* расчёт расписания */
     const stops = R.stops.filter(sp => !(mainOnly && sp.opt));
-    let t = start; const rows = [];
+    let t = start, totalKm = 0; const rows = [];
     stops.forEach((sp, i) => {
       const tm = sp.id ? byId[sp.id] : null; const warn = [];
-      if (tm && t < tm.open) { warn.push('Открывается в ' + fmtTime(tm.open) + ', придётся подождать.'); t = tm.open; }
+      if (tm && tm.open != null && t < tm.open) { warn.push('Открывается в ' + fmtTime(tm.open) + ', придётся подождать.'); t = tm.open; }
       const arr = t;
       if (sp.sun === 'rise' && arr > sun.rise - 45) warn.push('Рассвет в ' + fmtTime(sun.rise) + '. Чтобы занять место, приезжай к ' + fmtTime(sun.rise - 65) + '.');
       if (sp.sun === 'set') {
@@ -707,10 +447,13 @@
         else if (sp.id === 'phnom-bakheng' && arr > 16 * 60 + 30) warn.push('После 16:30 наверх часто уже не пускают: лимит 300 человек.');
         else if (arr < sun.set - 150) warn.push('До заката больше двух с половиной часов. Выезжай позже или добавь остановку.');
       }
-      if (tm && arr + sp.min > tm.close + 5 && sp.sun !== 'set') warn.push('Закрывается в ' + fmtTime(tm.close) + ', времени не хватит.');
-      rows.push({ sp, tm, arr, warn });
+      if (tm && tm.close != null && arr + sp.min > tm.close + 5 && sp.sun !== 'set') warn.push('Закрывается в ' + fmtTime(tm.close) + ', времени не хватит.');
       t = arr + sp.min; if (sp.sun === 'set') t = Math.max(t, sun.set + 10);
-      t += i < stops.length - 1 ? (sp.go || 0) : 0;
+      const nx = stops[i + 1], leg = nx ? legBetween(R, sp, nx) : null;
+      const goMin = !nx ? 0 : leg ? leg.min : (sp.go || 0);
+      if (leg) totalKm += leg.km;
+      rows.push({ sp, tm, arr, warn, leg, goMin, last: !nx });
+      t += goMin;
     });
     const end = t;
 
@@ -719,17 +462,19 @@
     sel.addEventListener('change', () => { starts[R.id] = +sel.value; store.set('starts', starts); renderDay(); });
     root.append(h('div', { class: 'card' },
       h('h3', { text: 'Маршрут' }),
-      h('div', { class: 'seg', role: 'group', 'aria-label': 'Маршрут дня' }, D.routes.map((r, i) => h('button', { type: 'button', 'aria-pressed': String(i === ri), onclick: () => { store.set('route', i); renderDay(); } }, r.name.split(' ')[0] === 'Бантей' ? 'Дальние' : r.name))),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Маршрут дня' }, D.routes.map((r, i) => h('button', { type: 'button', 'aria-pressed': String(i === ri), onclick: () => { store.set('route', i); renderDay(); } }, r.tab || r.name))),
       h('p', { class: 'small muted', text: R.name + '. ' + R.sub + '.' }),
       h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:8px' }, sel,
         h('button', { class: 'btn' + (mainOnly ? ' on' : ''), type: 'button', 'aria-pressed': String(mainOnly), onclick: () => { store.set('mainOnly', !mainOnly); renderDay(); } }, mainOnly ? '✓ Только главное' : 'Только главное')),
+      h('div', { class: 'row-btns' }, h('button', { class: 'btn primary', type: 'button', onclick: () => { AG.map.setRoute(R.id, true); go('map'); } }, 'Показать на карте')),
       h('div', { class: 'sched' }, rows.map(r => h('div', { class: 'stop' + (r.tm ? '' : ' rest') + (r.tm && visited[r.tm.id] ? ' vis' : '') },
         h('div', { class: 'tm', text: fmtTime(r.arr) }),
         h('div', null,
           r.tm ? h('button', { class: 'nm', type: 'button', onclick: () => openTemple(r.tm.id) }, r.tm.name) : h('div', { class: 'nm', text: r.sp.label }),
-          h('div', { class: 'nt', text: '≈ ' + fmtDur(r.sp.min) + (r.sp.opt ? ' · можно пропустить' : '') + (r.sp.note ? ' · ' + r.sp.note : '') }),
-          r.warn.map(w => h('div', { class: 'warn', text: w })))))),
-      h('p', { class: 'small muted', text: 'Конец около ' + fmtTime(end) + ', всего ≈ ' + fmtDur(Math.round((end - start) / 5) * 5) + '. Время на осмотр и переезды на тук-туке — мои оценки, а не замеры.' })));
+          r.sp.min ? h('div', { class: 'nt', text: '≈ ' + fmtDur(r.sp.min) + (r.sp.opt ? ' · можно пропустить' : '') + (r.sp.note ? ' · ' + r.sp.note : '') }) : null,
+          r.warn.map(w => h('div', { class: 'warn', text: w })),
+          !r.last && r.goMin ? h('div', { class: 'nt', text: '↓ ' + (r.leg ? (r.leg.walk ? 'пешком ' : 'ехать ') + fmtDist(r.leg.km * 1000) + ', ≈ ' + r.goMin + ' мин' : 'дорога ≈ ' + r.goMin + ' мин') }) : null)))),
+      h('p', { class: 'small muted', text: 'Конец около ' + fmtTime(end) + ', всего ≈ ' + fmtDur(Math.round((end - start) / 5) * 5) + (totalKm ? ', в пути ' + fmtDist(totalKm * 1000) : '') + '. Расстояния посчитаны по дорогам OpenStreetMap; время в пути и на осмотр — мои оценки, а не замеры.' })));
 
     root.append(h('div', { class: 'card' }, h('h3', { text: 'Билеты и часы' }),
       h('dl', { class: 'kv' },
@@ -740,7 +485,7 @@
         h('dt', { text: 'Сра Сранг, Пре Руп' }), h('dd', { text: '5:00–19:00' }),
         h('dt', { text: 'Пном Бакхенг' }), h('dd', { text: 'до 19:00, наверху не больше 300 человек' }),
         h('dt', { text: 'Остальные' }), h('dd', { text: '6:00–18:30' })),
-      h('p', { class: 'small', text: 'Билет именной, с фотографией; детям до 12 лет вход бесплатный. Продаёт его только государственная компания Angkor Enterprise: на сайте, в приложении Angkor Pass и в кассе в Сием-Рипе. Один билет действует во всех храмах путеводителя.' }),
+      h('p', { class: 'small', text: 'Билет именной, с фотографией; детям до 12 лет вход бесплатный. Продаёт его только государственная компания Angkor Enterprise: на сайте, в приложении Angkor Pass и в кассе в Сием-Рипе. У мест с отдельным билетом это указано в карточке.' }),
       h('div', { class: 'row-btns' }, h('a', { class: 'btn', href: 'https://www.angkorenterprise.gov.kh/', target: '_blank', rel: 'noopener' }, 'Сайт Angkor Enterprise')),
       h('p', { class: 'small muted', text: 'Цены и часы сверены в декабре 2026 года. Часы иногда сдвигают по сезону, проверь перед выездом.' })));
 
@@ -753,47 +498,51 @@
       })),
       h('div', { class: 'row-btns' }, h('button', { class: 'btn quiet', type: 'button', onclick: () => { store.set('check', {}); renderDay(); } }, 'Снять все галочки'))));
 
-    /* о приложении и настройки */
     const about = h('div', { class: 'card' }, h('h3', { text: 'О приложении' }));
     const done = T.filter(x => visited[x.id]).length;
     const reset = h('button', { class: 'btn quiet', type: 'button' }, 'Сбросить отметки посещений');
     reset.addEventListener('click', () => {
-      if (reset.dataset.sure) { visited = {}; store.set('visited', visited); paintMarks(); renderDay(); }
+      if (reset.dataset.sure) { Object.keys(visited).forEach(k => delete visited[k]); store.set('visited', visited); AG.map.redraw(); renderDay(); }
       else { reset.dataset.sure = '1'; reset.textContent = 'Точно сбросить ' + done + '? Нажми ещё раз'; }
     });
-    about.append(h('p', { class: 'small', text: 'Отмечено храмов: ' + done + ' из ' + T.length + '. Заметок: ' + Object.keys(notes).length + '. Отметки и заметки хранятся только в этом браузере.' }));
+    about.append(h('p', { class: 'small', text: 'Отмечено мест: ' + done + ' из ' + T.length + '. Заметок: ' + Object.keys(notes).length + '. Отметки и заметки хранятся только в этом браузере.' }));
     if (done) about.append(h('div', { class: 'row-btns' }, reset));
-    if (IN_CLAUDE) about.append(h('p', { class: 'small muted', text: 'Внутри Claude страница не получает геопозицию и не работает без сети. Место отмечается кнопкой «Я здесь» в карточке храма или снимком на вкладке «Камера».' }));
-    else {
-      about.append(h('p', { class: 'small muted', text: CAN_GPS ? 'Геопозиция включается нажатием на строку в шапке. Страница сохраняется в кэше и открывается без сети.' : 'Геопозиция работает только при открытии по HTTPS.' }));
-      about.append(h('p', { class: 'small muted', text: 'Снимки, заметки и геопозиция остаются в телефоне и никуда не отправляются.' }));
-    }
-    about.append(h('p', { class: 'small muted', text: 'Координаты храмов приблизительные, схема дорог условная. Тексты написал Claude по общеизвестным источникам об Ангкоре; спорные датировки даны по самой распространённой версии.' }));
+    if (IN_CLAUDE) about.append(h('p', { class: 'small muted', text: 'Внутри Claude страница не получает геопозицию и не работает без сети. Место отмечается кнопкой «Я здесь» в карточке или снимком на вкладке «Камера».' }));
+    else about.append(h('p', { class: 'small muted', text: (CAN_GPS ? 'Геопозиция включается нажатием на строку в шапке. Страница сохраняется в кэше и открывается без сети. ' : 'Геопозиция работает только при открытии по HTTPS. ') + 'Снимки, заметки и геопозиция остаются в телефоне и никуда не отправляются.' }));
+    about.append(h('p', { class: 'small muted', text: 'Карта построена по данным участников OpenStreetMap (лицензия ODbL). Тексты подготовил Claude по открытым источникам, ссылки на них есть в карточках; спорные датировки оговорены в тексте.' }));
     root.append(about);
   }
 
-  /* ---------- запуск ---------- */
+  /* ---------- общее пространство и запуск ---------- */
+  const AG = window.AG = {
+    D, T, byId, MAPD, GROUPS, KINDS, IN_CLAUDE, HAS_CLAUDE, CAN_GPS, state, store, visited, AI, $, h,
+    dist, bearing, fmtDist, fmtTime, fmtDur, label, paragraphs,
+    pos: () => pos, nearest, currentTemple, farFromPark, markHere, go, openTemple, closeSheet, ask, aiError, speak, stopVoice, refreshVoice,
+    map: {}, cam: {},
+    boot() {
+      const hot = window.claude && window.claude.hot;
+      if (hot && hot.snapshot) hot.snapshot(() => ({ tab: state.tab, open: state.open }));
+      if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
+    }
+  };
   function start(data) {
     data = data || {};
-    buildMap(); renderTimeline(); buildCamera();
     if (store.get('apiKey', '')) store.set('apiKey', '');
+    AG.map.init(); renderTimeline(); AG.cam.init();
     pos = manualPos(); updateWhere();
-    fitBox(D.map.core, 1.02);
     const name = (location.hash || '').slice(1);
     const tab = TABS.includes(name) ? name : byId[name] ? 'temples' : TABS.includes(data.tab) ? data.tab : 'map';
     go(tab);
     const open = byId[name] ? name : data.open;
     if (open && byId[open]) openTemple(open);
-    if (data.q) $('#cam-q').value = data.q;
     initAI(); initVoice();
     if (CAN_GPS && store.get('gps', false)) startGPS();
     if (!IN_CLAUDE && 'serviceWorker' in navigator && location.protocol === 'https:') {
-      document.head.append(h('link', { rel: 'manifest', href: 'manifest.webmanifest' }), h('link', { rel: 'apple-touch-icon', href: 'icon-180.png' }),
+      document.head.append(h('link', { rel: 'manifest', href: 'manifest.webmanifest' }), h('link', { rel: 'apple-touch-icon', href: 'icon-180.png' }), h('link', { rel: 'icon', href: 'icon.svg', type: 'image/svg+xml' }),
         h('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' }), h('meta', { name: 'apple-mobile-web-app-title', content: 'Ангкор' }));
       navigator.serviceWorker.register('sw.js').catch(() => {});
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      setTimeout(() => { AG.cam.prefetch().catch(() => {}); }, 2500);
     }
   }
-  const hot = window.claude && window.claude.hot;
-  if (hot && hot.snapshot) hot.snapshot(() => ({ tab: state.tab, open: state.open, q: ($('#cam-q') || {}).value || '' }));
-  if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
 })();
