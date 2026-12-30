@@ -89,7 +89,10 @@
   function resize() {
     const r = cv.getBoundingClientRect(); if (!r.width || !r.height) return;
     dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    if (r.width !== W || r.height !== H) { W = r.width; H = r.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    if (r.width !== W || r.height !== H) {
+      W = r.width; H = r.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); $('#v-map').style.setProperty('--h', H + 'px');
+      if (docked()) { raise($('#mapcard')); if (state.pt) { const d = det(state.pt.id); keep(d, d.list.find(o => o.n === state.pt.n)); } }   /* повернули телефон или убрали панели браузера */
+    }
     if (!fitted) {
       fitted = true; const q = home(), v = frameBox(q.b, q.pad); Object.assign(view, v);
       if (is3() && !calm.matches) { Object.assign(view, { rot: 0, tilt: 14, z: v.z * 0.8 }); fly(v, 1100); }   /* первый показ: карта приподнимается */
@@ -327,12 +330,20 @@
   const REST = 220, SHOW = 180, HIDE = 140, WAIT = 450, HOLD = 3, GAP = 4;   /* мс и пиксели: насколько можно заехать на соседа, не погаснув, и сколько надо свободного места, чтобы появиться */
   const tags = new Map(), pins = new Map(); let where = '', moved = -1e9, texted = 0, settle = 0;
   const grow = (b, m) => [b[0] - m, b[1] - m, b[2] + m, b[3] + m];
+  /* Кнопки справа. Карточка у́же широкого экрана (телефон боком), там кнопки стоят сбоку от неё и не поднимаются. Когда между карточкой и верхом карты тесно,
+     остаются те, что помещаются: первыми уходят плюс и минус, для них есть жест. Ответ — высота столбца: подписи под него не ставим */
+  const low = () => (docked() && W < 640 ? lift : 12); let roomKey = '', tall = 240;
+  function column() {
+    const room = H - low() - (!$('#full-btn').hidden ? 60 : state.king ? 50 : 10), all = ['.mapui .grp', '#z-fit', '#z-layer', '#z-north'].map(q => $(q)), key = [room, $('#z-me').hidden].concat(all.map(e => e.hidden)).join(); if (key === roomKey) return tall; roomKey = key;
+    const box = $('.mapui'); all.forEach(e => e.classList.remove('off')); for (const e of all) { if (box.offsetHeight <= room) break; e.classList.add('off'); }
+    return (tall = box.offsetHeight);
+  }
   /* один кадр подписей: сколько прошло с прошлого, движется ли карта, какие места заняты кнопками, плашками и масштабом.
      Новая подпись под кнопки не встаёт, а едущая проходит под ними */
   function beat(v) {
     const now = performance.now(), dt = Math.min(64, now - texted); texted = now; if (where && v !== where) moved = now; where = v;
     const moving = !!anim || now - moved < REST; clearTimeout(settle); if (moving) settle = setTimeout(retext, REST + 10);
-    const up = docked() ? lift : 12, tall = $('#z-me').hidden ? 240 : 290, ui = [[W - 56, H - up - tall, W, H - up], foot()], king = $('#kingchip'), pt = $('#ptchip');
+    const up = low(), ui = [[W - 56, H - up - column(), W, H - up], foot()], king = $('#kingchip'), pt = $('#ptchip');
     if (!king.hidden) ui.push([king.offsetLeft - 6, 0, W, king.offsetTop + king.offsetHeight + 4]); if (!pt.hidden) ui.push([0, 0, pt.offsetLeft + pt.offsetWidth + 6, pt.offsetTop + pt.offsetHeight + 4]); if (!$('#full-btn').hidden) ui.push([W - 56, 0, W, 56]);
     return { now, dt, moving, ui };
   }
@@ -596,7 +607,7 @@
     S.o.parts.forEach(q => drawWay(P.at, S.d, q, true));
     S.at.forEach((s, i) => { if (s) look(S.o.parts[i].q, s); });
     S.at.forEach((s, i) => { if (s && i) shown.push({ pt: [S.d.id, S.o.n], hit: inBox(badge(s[0], s[1], 8.5, String(S.o.n + 1), pal.accent, { px: 10 }), 6) }); });
-    if (first) { const b = badge(first[0], first[1], 13, String(S.o.n + 1), pal.accent, { px: 13 }); shown.push({ pt: [S.d.id, S.o.n], hit: inBox(b, 8) }); tag(); }
+    if (first) { const b = badge(first[0], first[1], 13, String(S.o.n + 1), pal.accent, { px: 13 }); shown.push({ pt: [S.d.id, S.o.n], hit: inBox(b, 8), xy: first }); tag(); }
     return go;
   }
   /* куда смотреть: от точки обзора — луч, к стене — стрелка с той стороны, где стоит зритель */
@@ -625,8 +636,11 @@
     v.z = cl(W * (s.flat ? 0.8 : 0.46) / s.size, 0.05, 2.4); if (is3() && v.tilt < 20) v.tilt = TILT; if (!is3()) { v.z = Math.max(view.z, Math.min(1.2, W / (Math.max(t.r, 120) * 5))); v.cx = X(t.lon); v.cy = Y(t.lat); return v; }
     v.cx = s.x; v.cy = s.y; return aim(v, s.x, s.y, W / 2, (f.y0 + f.y1) / 2 + 14, scene.lift(id, v.z));
   }
-  /* открыть нижнюю карточку: fill наполняет её, высота поднимает кнопки карты */
-  function raise(card) { if (card.offsetHeight) { lift = card.offsetHeight + 13; $('#v-map').style.setProperty('--lift', lift + 'px'); } }
+  /* высота нижней карточки поднимает кнопки карты; описание длиннее отведённого места прокручивается внутри карточки */
+  function raise(card) {
+    if (!card.offsetHeight) return; const p = card.querySelector('p'); if (p) { card.classList.remove('long'); card.classList.toggle('long', p.scrollHeight > p.clientHeight + 4); }
+    lift = card.offsetHeight + 13; $('#v-map').style.setProperty('--lift', lift + 'px');
+  }
   function select(id, move) {
     state.sel = id || null; state.pt = null; if (id && id !== state.det) state.det = null;
     const card = $('#mapcard'); card.textContent = ''; card.className = 'mapcard';
@@ -664,8 +678,13 @@
       h('div', { class: 'meta', text: label(t) + (o.p.w ? ' · ' + o.p.w : '') }), h('p', { text: o.p.d }), h('div', { class: 'fx', id: 'pt-fx' }),
       h('button', { class: 'btn', type: 'button', onclick: e => { e.stopPropagation(); AG.openTemple(id, n); } }, 'Описание'));
     paintFx(); raise(card); card._open = () => AG.openTemple(id, n); card._step = q => go(i + q);
-    if (W && how === 'fly') fly(ptView(id, o)); else if (W && how !== 'stay') { const s = ptAt(d, o, view), f = free(); if (!s || view.z < need(d, true)) fly(ptView(id, o)); else { const x = cl(s[0], f.x0 + 26, f.x1 - 50), y = cl(s[1], f.y0 + 22, f.y1 - 30); if (Math.abs(x - s[0]) > W || Math.abs(y - s[1]) > H) fly(ptView(id, o)); else if (Math.hypot(x - s[0], y - s[1]) > 4) fly(aim(Object.assign({}, view), o.parts[0].m[0], o.parts[0].m[1], x, y, zOf(d, o)), 420); } }
+    if (W && how === 'fly') fly(ptView(id, o)); else if (W && how !== 'stay') keep(d, o);
     redraw();
+  }
+  /* подвинуть карту, чтобы деталь не пряталась под карточкой и за краем; если она далеко или карта мелкая — подлететь */
+  function keep(d, o) {
+    const s = ptAt(d, o, view), f = free(), x = s && cl(s[0], f.x0 + 26, f.x1 - 50), y = s && cl(s[1], f.y0 + 22, f.y1 - 30);
+    if (!s || view.z < need(d, true) || Math.abs(x - s[0]) > W || Math.abs(y - s[1]) > H) fly(ptView(d.id, o)); else if (Math.hypot(x - s[0], y - s[1]) > 4) fly(aim(Object.assign({}, view), o.parts[0].m[0], o.parts[0].m[1], x, y, zOf(d, o)), 420);
   }
   const zOf = (d, o, z) => { roofs(d); return is3() ? scene.level(d.id, o.parts[0].m[0], o.parts[0].m[1], o.parts[0].h, z) : 0; };
   const ptAt = (d, o, v) => { const m = o.parts[0].m; return is3() ? GL.project(camOf(v), m[0], m[1], zOf(d, o)) : [W / 2 + (m[0] - v.cx) * v.z, H / 2 - (m[1] - v.cy) * v.z]; };

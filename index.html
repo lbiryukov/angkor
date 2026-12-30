@@ -102,7 +102,7 @@ label.lbl{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
 #map{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;outline:none}
 #map.kb:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
 .kingchip{position:absolute;right:12px;top:10px;max-width:calc(100% - 24px);background:var(--accent);color:var(--accent-ink);border:0;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:500;min-height:32px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ptchip{position:absolute;left:12px;top:10px;max-width:calc(100% - 24px);background:var(--surface);color:var(--ink);border:1.5px solid var(--accent);border-radius:999px;padding:5px 13px;font-size:13px;min-height:32px;display:flex;align-items:center;white-space:pre;overflow:hidden;box-shadow:0 1px 5px rgba(0,0,0,.12)}
+.ptchip{position:absolute;left:12px;top:10px;max-width:calc(100% - 72px);background:var(--surface);color:var(--ink);border:1.5px solid var(--accent);border-radius:999px;padding:5px 13px;font-size:13px;min-height:32px;display:flex;align-items:center;white-space:pre;overflow:hidden;box-shadow:0 1px 5px rgba(0,0,0,.12)}
 .ptchip b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .mapui{position:absolute;right:10px;bottom:12px;display:flex;flex-direction:column;gap:8px;transition:bottom .15s}
 .mapui button,.mapui .grp,.full-btn{width:42px;border-radius:11px;border:1px solid var(--line);background:color-mix(in srgb,var(--surface) 95%,transparent);box-shadow:0 1px 5px rgba(0,0,0,.1)}
@@ -111,7 +111,7 @@ label.lbl{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
 .full-btn .in,:root:fullscreen .full-btn .out{display:none}
 :root:fullscreen .full-btn .in{display:inline}
 .full-btn:not([hidden])~.kingchip{right:60px;top:15px;max-width:calc(100% - 72px)}
-.full-btn:not([hidden])~.ptchip{top:15px;max-width:calc(100% - 72px)}
+.full-btn:not([hidden])~.ptchip{top:15px}
 .kingchip:not([hidden])~.ptchip{top:55px}
 .mapui .grp{overflow:hidden}
 .mapui .grp button{width:100%;border:0;border-radius:0;background:none;box-shadow:none}
@@ -126,7 +126,9 @@ label.lbl{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
 .scale{position:absolute;left:12px;bottom:4px;font-size:11px;line-height:16px;color:var(--muted);display:flex;align-items:center;gap:6px;white-space:nowrap;pointer-events:none;transition:bottom .15s;text-shadow:0 0 3px var(--bg),0 0 3px var(--bg)}
 .scale i{display:block;height:5px;border:1.5px solid var(--muted);border-top:0}
 .scale small{font-size:10px;margin:0 4px 0 -5px;padding:0 5px;border-radius:4px;background:color-mix(in srgb,var(--surface) 78%,transparent);text-shadow:none}
+.mapui .off{display:none}
 .lifted .mapui,.lifted .scale{bottom:var(--lift,108px)}
+@media (min-width:640px){.lifted .mapui{bottom:12px}}
 .lifted .maphint{display:none}
 .mapcard{position:absolute;left:10px;right:10px;bottom:10px;max-width:520px;margin:0 auto;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:5px 7px 8px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.16);cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
 .mapcard h3{font:20px/1.2 var(--display);letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -144,7 +146,8 @@ label.lbl{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
 .mapcard.one h3{display:flex;gap:8px;font:600 15.5px/1.25 var(--body);letter-spacing:0;text-transform:none;white-space:normal;overflow:visible;padding-top:7px}
 .mapcard.one h3 i{flex:none;font:21px/.9 var(--display);color:var(--accent)}
 .mapcard.one .meta{white-space:normal;line-height:1.3}
-.mapcard.one p{grid-column:1/3;margin:2px 7px 0 0;font-size:14.5px;line-height:1.42;max-height:32vh;overflow-y:auto}
+.mapcard.one p{grid-column:1/3;margin:2px 7px 0 0;font-size:14.5px;line-height:1.42;max-height:max(72px,calc(var(--h,600px) - 435px));overflow:hidden}
+.mapcard.one.long p{padding-bottom:14px;overflow-y:auto;touch-action:pan-y;-webkit-mask-image:linear-gradient(#000 calc(100% - 24px),transparent);mask-image:linear-gradient(#000 calc(100% - 24px),transparent)}
 .mapcard.one .fx{grid-column:1/2;align-self:center;margin-right:0;white-space:normal;line-height:1.3}
 .mapcard.one .btn{justify-self:end;margin:5px 4px 0 0}
 

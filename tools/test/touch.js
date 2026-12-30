@@ -70,6 +70,17 @@ const { BASE, shot, open, sleep } = require('./common');
   q = await p.evaluate(n => { const e = document.querySelector('#sheet .pt[data-n="' + n + '"] .pin'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, n); await tap(q[0], q[1] - top); await sleep(700); await calm(); g = await map(); say('метка в описании ведёт на карту', g.pt && g.pt.n === n && await p.evaluate(() => !AG.state.open && AG.state.tab === 'map'), JSON.stringify(g.pt));
   q = await button('#mapcard h3 span'); await move([q], line([q], [[q[0], q[1] + 70]]), 6); await sleep(300); g = await map(); say('карточка: вниз — закрыть', !g.pt, JSON.stringify(g.pt)); await sleep(400);
   await put({ cx: at[0], cy: at[1] - 10, z: 2.2, rot: 0, tilt: 50 }); g = await map(); const pack = g.many.slice().sort((a, b) => b[1].length - a[1].length)[0]; if (pack) { q = await p.evaluate(k => { const q = AG.map.debug().at.find(q => Array.isArray(q[1]) && q[1].join() === k); return [q[2], q[3]]; }, pack[1].join()); await tap(q[0], q[1]); await sleep(700); await calm(); w = await map(); say('слипшиеся метки: касание приближает', w.z > g.z * 1.4 && w.live === 'bayon', JSON.stringify(pack[1].map(n => n + 1)) + ', масштаб ' + g.z.toFixed(1) + ' → ' + w.z.toFixed(1)); } else say('слипшиеся метки', false, 'не нашлись');
+  /* высота карты с панелями браузера (Galaxy S24 Ultra) и телефон боком; самое длинное описание */
+  const long = await p.evaluate(() => { let b = null; AG.T.forEach(t => t.pts.forEach((q, n) => { if (!q.o && (!b || q.d.length > b[2])) b = [t.id, n, q.d.length]; })); return b; });
+  for (const [W, H, what, need] of [[384, 631, 'телефон с панелями браузера', 260], [780, 384, 'телефон боком', 90]]) {
+    await p.setViewport({ width: W, height: H, deviceScaleFactor: 1, isMobile: true, hasTouch: true, isLandscape: W > H }); await sleep(400); await p.evaluate((id, n) => AG.map.showPt(id, n), long[0], long[1]); await sleep(900); await calm();
+    g = await p.evaluate(() => {
+      const box = e => { const r = e.getBoundingClientRect(); return r.width ? [r.left, r.top, r.right, r.bottom] : null; }, m = box(document.querySelector('#v-map')), c = box(document.querySelector('#mapcard')), d = AG.map.debug(), L = [c].concat([...document.querySelectorAll('#full-btn,.mapui button')].map(box)).filter(Boolean);
+      const cross = L.filter((a, i) => L.some((b, j) => j > i && a[0] < b[2] - 1 && b[0] < a[2] - 1 && a[1] < b[3] - 1 && b[1] < a[3] - 1)).length, out = L.filter(a => a[1] < m[1] || a[3] > m[3]).length, q = AG.state.pt && d.at.find(q => q[0] === AG.state.pt.id && q[1] === AG.state.pt.n); return { free: Math.round(c[1] - m[1]), cross, out, pin: q ? Math.round(q[3]) : null, buttons: L.length - 1 };
+    });
+    say(what + ': карточка не закрывает карту, кнопки не налезают', g.free >= need && !g.cross && !g.out && g.pin > 0 && g.pin < g.free, JSON.stringify(g));
+  }
+  await p.setViewport({ width: 384, height: 631, deviceScaleFactor: 1, isMobile: true, hasTouch: true }); await sleep(900); await calm(); w = await map(); q = await button('#mapcard p'); await move([q], line([[q[0] + 45, q[1]]], [[q[0] - 45, q[1]]]), 6); await sleep(500); await calm(); g = await map(); say('свайп по тексту листает детали', g.pt && w.pt && g.pt.n === w.pt.n + 1, JSON.stringify([w.pt, g.pt]));
   }
   console.log(bad ? 'Не прошло: ' + bad : 'Всё прошло'); await b.close(); process.exit(bad ? 1 : 0);
 })().catch(e => { console.log('СБОЙ', e.message); process.exit(1); });
