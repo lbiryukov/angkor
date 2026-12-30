@@ -210,9 +210,61 @@
   }
   function drawRoute() {
     const legs = LY.routes[routeId]; if (!legs) return;
-    const drive = legs.filter(l => !l.walk), walk = legs.filter(l => l.walk);
+    const drive = legs.filter(l => !l.walk), walk = legs.filter(l => l.walk), F = heads(Math.hypot(W, H) / 2 / view.z);
     lines(drive); stroke(pal.surface, 7); lines(drive); stroke(pal.accent, 4);
     lines(walk); stroke(pal.surface, 5); lines(walk); stroke(pal.accent, 2.6, [1, 6]);
+    GL.HEAD.forEach((q, i) => { points(F, q); ctx.fillStyle = i ? pal.accent : pal.surface; ctx.fill(); });
+  }
+  function points(F, shape) { ctx.beginPath(); F.forEach(h => { shape.forEach((q, i) => { const x = h[0] + (h[2] * q[0] - h[3] * q[1]) * h[4] / view.z, y = h[1] + (h[3] * q[0] + h[2] * q[1]) * h[4] / view.z; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); }); }
+
+  /* Направление движения: стрелки на линии. Одну дорогу за день проезжаешь и туда, и обратно, а то и трижды, поэтому маршрут сначала делим на куски без повторов:
+     { l — перегон, a и b — от какого до какого метра, two — ездим в обе стороны, no — где стрелок не ставить }. Повтором считаем проход вдоль прежнего и не дальше SIDE метров от него вбок: соседняя дорожка — уже другая дорога. */
+  const FLOW = new Map(), BIT = 20, NEAR = 26, SIDE = 11;
+  function flow(id) {
+    if (FLOW.has(id)) return FLOW.get(id); const Q = [], grid = new Map(), out = [], cell = (x, y) => Math.floor(x / NEAR) + ':' + Math.floor(y / NEAR); let run = 0;
+    (LY.routes[id] || []).forEach(l => {
+      if (!l.s) { l.s = [0]; for (let i = 2; i < l.p.length; i += 2) l.s.push(l.s[i / 2 - 1] + Math.hypot(l.p[i] - l.p[i - 2], l.p[i + 1] - l.p[i - 1])); }
+      const L = l.s[l.s.length - 1], n = Math.max(1, Math.round(L / BIT));
+      for (let i = 0; i < n; i++) { const a = L * i / n, b = L * (i + 1) / n, A = along(l, a), B = along(l, b), d = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, q = { l, a, b, x: (A[0] + B[0]) / 2, y: (A[1] + B[1]) / 2, u: (B[0] - A[0]) / d, v: (B[1] - A[1]) / d, n: Q.length, at: run + a }, k = cell(q.x, q.y); Q.push(q); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(q); }
+      run += L;
+    });
+    Q.forEach(q => {
+      q.t = 1; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) (grid.get(cell(q.x + i * NEAR, q.y + j * NEAR)) || []).forEach(o => {
+        const c = q.u * o.u + q.v * o.v, x = o.x - q.x, y = o.y - q.y; if (Math.abs(c) < 0.75 || (c > 0 && Math.abs(o.at - q.at) < 4 * BIT) || Math.abs(x * q.u + y * q.v) > BIT * 0.8 || Math.abs(x * q.v - y * q.u) > SIDE) return;
+        if (Math.abs(o.at - q.at) < 1.5 * BIT) q.tip = true; else if (o.n < q.n) q.t = 0; else if (c < 0 && q.t) q.t = 2;
+      });
+    });
+    /* tip — разворот на месте: в самом его конце стрелка только запутает.
+       Обрывки короче 60 м — неровности линии и заезды к воротам: относим их к куску, который шёл перед ними, но стрелок там не ставим */
+    Q.forEach(q => { const w = out[out.length - 1]; if (w && w.l === q.l && w.t === q.t) w.b = q.b; else out.push({ l: q.l, a: q.a, b: q.b, t: q.t, no: [] }); if (q.tip) out[out.length - 1].no.push([q.a, q.b]); });
+    for (let i = 1; i < out.length; i++) { const w = out[i - 1], q = out[i]; if (w.l === q.l && (q.b - q.a < 60 || q.t === w.t)) { if (q.t !== w.t) w.no.push([q.a, q.b]); w.no.push(...q.no); w.b = q.b; out.splice(i--, 1); } }
+    const r = out.filter(q => q.t).map(q => ({ l: q.l, a: q.a, b: q.b, two: q.t === 2, no: q.no })); FLOW.set(id, r); return r;
+  }
+  /* точка перегона на метре s */
+  function along(l, s) { let i = 0, j = l.s.length - 1; while (j - i > 1) { const m = (i + j) >> 1; if (l.s[m] <= s) i = m; else j = m; } const t = cl((s - l.s[i]) / (l.s[j] - l.s[i] || 1), 0, 1), p = l.p; return [p[2 * i] + (p[2 * j] - p[2 * i]) * t, p[2 * i + 1] + (p[2 * j + 1] - p[2 * i + 1]) * t]; }
+  /* насколько прямая дорога на h метров в обе стороны от точки s: 1 — прямая, меньше — излом или край */
+  const straight = (l, s, h) => { const a = along(l, s - h), b = along(l, s + h); return Math.hypot(b[0] - a[0], b[1] - a[1]) / 2 / h; };
+  const barred = (q, s) => q.no.some(e => s >= e[0] && s <= e[1]);
+  /* Стрелка делит свой отрезок lo–hi на два, в каждом потом вырастает следующая. Ставим её у середины, но на прямом месте; h — запас на неё в том масштабе, где она появляется */
+  function node(q, lo, hi) {
+    const w = hi - lo, h = (lo === q.a && hi === q.b ? Math.min(w * 0.2, 300) : w * 0.065) * (q.two ? 1.6 : 1); let best = -1, s = lo;
+    for (const j of [0, 1, -1, 2, -2, 3, -3]) { const m = (lo + hi) / 2 + w * j / 16, v = barred(q, m) ? 0 : Math.min(straight(q.l, m, h), straight(q.l, m, h / 4)); if (v > best + 0.02) { best = v; s = m; } if (v > 0.97) break; }
+    return { lo, hi, s, kids: [] };
+  }
+  /* Стрелки не дальше R метров от середины экрана: [x, y, куда — единичный вектор, размер, из пары ли]; пара идёт подряд. Место каждой на дороге постоянное, поэтому при сдвиге карты они по линии не ползут,
+     а при приближении между прежними вырастают новые. У концов куска и на изломе стрелка сходит на нет. */
+  const EVERY = [46, 54], HALF = 9, SEEN = 0.45;    /* пиксели: при каком шаге появляются новые одиночные и парные, полрасстояния между стрелками пары; SEEN — мельче этого стрелка у́же линии */
+  function heads(R) {
+    const out = [], z = view.z, h = 8 / z; R += 40 / z;
+    const nose = (l, s, d) => { const p = along(l, s), a = along(l, s - h), b = along(l, s + h), u = b[0] - a[0], v = b[1] - a[1], n = Math.hypot(u, v) || 1; return [p[0], p[1], u / n * d, v / n * d, smooth(0.85, 0.97, n / 2 / h)]; };
+    /* пару рисуем только целиком: одинокая стрелка на дороге туда и обратно врала бы */
+    const put = (k, g) => { k *= Math.min(...g.map(q => q[4])); if (k > SEEN) g.forEach(q => { q[4] = k; q[5] = g.length > 1; out.push(q); }); };
+    const sprout = (q, n, k) => {
+      const l = q.l, s = n.s, p = along(l, s); if (Math.hypot(p[0] - view.cx, p[1] - view.cy) > R + Math.max(s - n.lo, n.hi - s)) return;
+      k *= smooth(q.two ? 14 : 6, q.two ? 24 : 15, Math.min(s - q.a, q.b - s) * z) * (l.walk ? 0.82 : 1); if (k > SEEN && !barred(q, s)) put(k, q.two ? [nose(l, s + HALF / z, 1), nose(l, s - HALF / z, -1)] : [nose(l, s, 1)]);
+      [[n.lo, s], [s, n.hi]].forEach((e, i) => { const w = (e[1] - e[0]) * z / 2 / EVERY[+q.two]; if (w > 1) sprout(q, n.kids[i] || (n.kids[i] = node(q, e[0], e[1])), smooth(0.85, 1.2, w)); });
+    };
+    flow(routeId).forEach(q => sprout(q, q.top || (q.top = node(q, q.a, q.b)), 1)); return out;
   }
   /* «72 км · 7 остановок» — для меню дня */
   function routeText(id) {
@@ -319,7 +371,7 @@
     const now = performance.now(), gap = now - prev; prev = now; const full = Math.min(window.devicePixelRatio || 1, 2.5);
     if (gap < 400) { slow = slow * 0.85 + gap * 0.15; if (slow > 34 && quality > 0.45) { quality *= 0.8; slow = 20; if (quality < 0.6) scene.light(); } } else slow = Math.min(slow, 20);
     const q = still ? full : Math.max(1, full * quality);
-    const busy = scene.draw(view, W, H, q, { dark: pal.dark, accent: pal.rgb, route: routeId, stops: routeStops(), sel: state.sel, king: state.king && state.king.temples });
+    const busy = scene.draw(view, W, H, q, { dark: pal.dark, accent: pal.rgb, route: routeId, heads: heads(H * 5 / view.z), stops: routeStops(), sel: state.sel, king: state.king && state.king.temples });
     overlay(); clearTimeout(sharp);
     if (busy || anim) { still = false; redraw(); } else if (!still && q < full) sharp = setTimeout(() => { still = true; redraw(); }, 160);
   }
@@ -918,5 +970,5 @@
   /* портрет храма для карточки; false — показать нечего */
   const portrait = (id, canvas, o) => { if (!scene || !AG.models.M[id]) return false; const ok = scene.portrait(id, canvas, Object.assign({ dark: isDark() }, o)); if (ok && state.tab === 'map' && !state.open) redraw(); return ok; };
 
-  Object.assign(AG.map, { init, resize, redraw, select, setKing, showOn, showPt, showDetails, onPos: paintFx, center, onMap, setRoute, routeText, setLayer, portrait, debug: () => ({ view, W, H, layer: is3() ? '3d' : 'plan', route: routeId, box: routeBox(), core: CORE, busy: !!anim, stats: scene ? scene.stats() : null, shown: shown.map(s => s.id || s.ids).filter(Boolean), pins: shown.map(s => s.pt || s.pts).filter(Boolean), at: shown.filter(s => s.xy).map(s => (s.pt || s.pts).concat(s.xy)), live: (l => l && { id: l.d.id, a: l.a })(whose()), chip: chipKey }) });
+  Object.assign(AG.map, { init, resize, redraw, select, setKing, showOn, showPt, showDetails, onPos: paintFx, center, onMap, setRoute, routeText, setLayer, portrait, debug: () => ({ view, W, H, layer: is3() ? '3d' : 'plan', route: routeId, heads: () => heads(1e6), box: routeBox(), core: CORE, busy: !!anim, stats: scene ? scene.stats() : null, shown: shown.map(s => s.id || s.ids).filter(Boolean), pins: shown.map(s => s.pt || s.pts).filter(Boolean), at: shown.filter(s => s.xy).map(s => (s.pt || s.pts).concat(s.xy)), live: (l => l && { id: l.d.id, a: l.a })(whose()), chip: chipKey }) });
 })();
