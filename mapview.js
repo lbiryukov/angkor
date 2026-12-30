@@ -69,7 +69,7 @@
     v.tilt = cl(v.tilt, 0, 66); v.rot = ((v.rot + 180) % 360 + 360) % 360 - 180; return v;
   }
   /* свободное от кнопок и карточки поле экрана */
-  const free = () => ({ x0: 26, x1: W - 26, y0: 92, y1: H - (state.sel ? lift + 10 : 44) });
+  const free = () => ({ x0: 26, x1: W - 26, y0: state.king ? 56 : 34, y1: H - (state.sel ? lift + 10 : 34) });
   /* вид, в котором прямоугольник b целиком помещается в свободное поле */
   function frameBox(b, pad, o) {
     const v = Object.assign({}, view, o); v.cx = (b[0] + b[2]) / 2; v.cy = (b[1] + b[3]) / 2; v.z = Math.min(W / (b[2] - b[0]), H / (b[3] - b[1])) / pad;
@@ -151,7 +151,7 @@
     if (!pal) palette();
     clamp();
     if (is3()) draw3(); else drawPlan();
-    const z = view.z, step = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].find(s => s * z >= 46) || 20000;
+    const z = view.z, step = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].find(s => s * z >= 36) || 20000;
     $('#scale-bar').style.width = Math.round(step * z) + 'px';
     $('#scale-t').textContent = step < 1000 ? step + ' м' : (step / 1000) + ' км';
     $('#needle').style.transform = is3() ? 'rotateX(' + (view.tilt * 0.75).toFixed(1) + 'deg) rotateZ(' + (-view.rot).toFixed(1) + 'deg)' : '';
@@ -189,10 +189,9 @@
   }
 
   /* ---------- маршрут ---------- */
-  let routeId = store.get('mapRoute', null);
-  if (routeId === null || routeId && !AG.D.routes.some(r => r.id === routeId)) { const r0 = AG.D.routes[Math.min(AG.D.routes.length - 1, store.get('route', 0))]; routeId = r0 ? r0.id : ''; }
-  function routeStops() {
-    const legs = MAPD.routes[routeId] || [], ids = [];
+  let routeId = '';                                 /* какой день показать, решает app.js: меню в шапке */
+  function routeStops(rid) {
+    const legs = MAPD.routes[rid || routeId] || [], ids = [];
     legs.forEach((l, i) => { if (i === 0 && l.a) ids.push(l.a); if (l.b) ids.push(l.b); });
     return ids.filter((id, i) => byId[id] && ids.indexOf(id) === i);
   }
@@ -208,23 +207,14 @@
     lines(drive); stroke(pal.surface, 7); lines(drive); stroke(pal.accent, 4);
     lines(walk); stroke(pal.surface, 5); lines(walk); stroke(pal.accent, 2.6, [1, 6]);
   }
-  function paintRouteBar() {
-    const bar = $('#routebar'); bar.textContent = '';
-    const opts = [['', 'Без маршрута']].concat(AG.D.routes.map(r => [r.id, r.tab || r.name]));
-    opts.forEach(o => bar.append(h('button', { type: 'button', 'aria-pressed': String(o[0] === routeId), onclick: () => setRoute(o[0], !!o[0]) }, o[1])));
-    const now = bar.querySelector('[aria-pressed="true"]'); if (now) bar.scrollLeft = now.offsetLeft - (bar.clientWidth - now.offsetWidth) / 2;
-    const info = $('#routeinfo'), legs = MAPD.routes[routeId];
-    info.hidden = !legs;
-    if (legs) {
-      const R = AG.D.routes.find(r => r.id === routeId), km = legs.reduce((s, l) => s + (l.km || 0), 0), off = legs.some(l => l.off);
-      const n = routeStops().length, w = n % 10 === 1 && n % 100 !== 11 ? 'остановка' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'остановки' : 'остановок';
-      info.textContent = (R ? R.name : '') + ' · ' + AG.fmtDist(km * 1000) + (off ? ' плюс дорога за краем карты' : '') + ' · ' + n + ' ' + w;
-    }
+  /* «72 км · 7 остановок» — для меню дня */
+  function routeText(id) {
+    const legs = MAPD.routes[id]; if (!legs) return '';
+    const km = legs.reduce((s, l) => s + (l.km || 0), 0), n = routeStops(id).length, w = n % 10 === 1 && n % 100 !== 11 ? 'остановка' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'остановки' : 'остановок';
+    return AG.fmtDist(km * 1000) + (legs.some(l => l.off) ? ' и путь за краем карты' : '') + ' · ' + n + '\u00a0' + w;
   }
   function setRoute(id, doFit) {
-    routeId = id || ''; store.set('mapRoute', routeId);
-    const ri = AG.D.routes.findIndex(r => r.id === routeId); if (ri >= 0) store.set('route', ri);
-    paintRouteBar(); if (state.sel) select(state.sel);
+    routeId = id || ''; if (state.sel) select(state.sel);
     if (doFit) { const b = routeBox(); if (b && W) { fitted = true; fit(b, 1.16); } else fitted = false; }
     redraw();
   }
@@ -235,6 +225,7 @@
   const clash = (list, a) => list.some(b => !(a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3]));
   const spacing = v => { if ('letterSpacing' in ctx) ctx.letterSpacing = v; };
   const FONT = '"Golos Text", system-ui, sans-serif';
+  const foot = () => [0, H - (state.sel ? lift : 4) - 20, 290, H];   /* ряд с копирайтом и линейкой */
   function badge(x, y, r, txt, color) {
     ctx.font = '600 11.5px ' + FONT; spacing('0px'); const w = Math.max(2 * r, ctx.measureText(txt).width + 12);
     ctx.beginPath(); if (w <= 2 * r + 0.5) ctx.arc(x, y, r, 0, 7); else { ctx.moveTo(x - w / 2 + r, y - r); ctx.arcTo(x + w / 2, y - r, x + w / 2, y + r, r); ctx.arcTo(x + w / 2, y + r, x - w / 2, y + r, r); ctx.arcTo(x - w / 2, y + r, x - w / 2, y - r, r); ctx.arcTo(x - w / 2, y - r, x + w / 2, y - r, r); ctx.closePath(); }
@@ -243,7 +234,7 @@
     return [x - w / 2, y - r, x + w / 2, y + r];
   }
   function drawMarks() {
-    const z = view.z, placed = [], stops = routeStops(), king = state.king;
+    const z = view.z, placed = [foot()], stops = routeStops(), king = state.king;
     shown = [];
     const list = marks.map(m => {
       const t = m.t, si = stops.indexOf(t.id), sel = state.sel === t.id, hi = king && king.temples.includes(t.id);
@@ -325,9 +316,9 @@
   }
   function overlay() {
     screen(); ctx.clearRect(0, 0, W, H); shown = [];
-    /* места, занятые кнопками, маршрутами и масштабом, подписям не достаются */
-    const c = scene.cam, at = (x, y, z) => GL.project(c, x, y, z || 0), up = state.sel ? lift : 12, tall = $('#z-me').hidden ? 240 : 290, placed = [[0, 0, W, 48], [W - 56, H - up - tall, W, H - up], [0, H - up - 40, 250, H]], bodies = [], loose = [], king = state.king;
-    [$('#routeinfo'), $('#kingchip')].filter(e => !e.hidden).forEach(e => { const x = 12 + e.offsetLeft, y = 50 + e.offsetTop; placed.push([x - 6, y - 4, x + e.offsetWidth + 6, y + e.offsetHeight + 4]); });
+    /* места, занятые кнопками и масштабом, подписям не достаются */
+    const c = scene.cam, at = (x, y, z) => GL.project(c, x, y, z || 0), up = state.sel ? lift : 12, tall = $('#z-me').hidden ? 240 : 290, placed = [[W - 56, H - up - tall, W, H - up], foot()], bodies = [], loose = [], king = state.king;
+    const chip = $('#kingchip'); if (!chip.hidden) placed.push([chip.offsetLeft - 6, 0, W, chip.offsetTop + chip.offsetHeight + 4]);
     const list = scene.items.filter(i => i.on || i.stop >= 0).map(i => {
       const b = at(i.x, i.y, i.z), on = i.on && i.g > 0.4; if (!b || b[0] < -120 || b[0] > W + 120 || b[1] < -60 || b[1] > H + 160) return null;
       const o = { i, t: i.t, on, x: b[0], y: b[1], r: 0, low: b[1] + 5, top: b[1] - 6 };
@@ -435,7 +426,7 @@
   }
   function paintLayer() {
     const b = $('#z-layer'), on = is3(); b.hidden = !scene; b.textContent = on ? 'План' : '3D'; b.setAttribute('aria-label', on ? 'Показать плоский план' : 'Показать 3D-карту');
-    $('#gl').hidden = !on; $('#z-north').hidden = !on; $('#credit').textContent = '© участники OpenStreetMap' + (on ? ' · модели схематичные' : '');
+    $('#gl').hidden = !on; $('#z-north').hidden = !on;
   }
   function hint() {
     const b = $('#maphint'); if (!is3() || store.get('mapHint', 0)) return; b.hidden = false;
@@ -547,7 +538,7 @@
     load(); inited = true;
     try { scene = GL && AG.models ? GL.create($('#gl'), LY, BOUNDS) : null; } catch (e) { scene = null; }
     if (scene) scene.onRestore = redraw; else { layer = 'plan'; } if (!is3()) view.rot = view.tilt = 0;
-    paintLayer(); paintRouteBar(); gestures(); compass(); cardSwipe(); hint();
+    paintLayer(); gestures(); compass(); cardSwipe(); hint();
     $('#z-in').addEventListener('click', () => smoothZoom(W / 2, H / 2, 1.7));
     $('#z-out').addEventListener('click', () => smoothZoom(W / 2, H / 2, 1 / 1.7));
     let step = 0;
@@ -564,5 +555,5 @@
   /* портрет храма для карточки; false — показать нечего */
   const portrait = (id, canvas, o) => { if (!scene || !AG.models.M[id]) return false; const ok = scene.portrait(id, canvas, Object.assign({ dark: isDark() }, o)); if (ok && state.tab === 'map' && !state.open) redraw(); return ok; };
 
-  Object.assign(AG.map, { init, resize, redraw, select, setKing, showOn, center, onMap, setRoute, setLayer, portrait, debug: () => ({ view, W, H, layer: is3() ? '3d' : 'plan', box: routeBox(), core: CORE, busy: !!anim, stats: scene ? scene.stats() : null, shown: shown.map(s => s.id || s.ids) }) });
+  Object.assign(AG.map, { init, resize, redraw, select, setKing, showOn, center, onMap, setRoute, routeText, setLayer, portrait, debug: () => ({ view, W, H, layer: is3() ? '3d' : 'plan', route: routeId, box: routeBox(), core: CORE, busy: !!anim, stats: scene ? scene.stats() : null, shown: shown.map(s => s.id || s.ids) }) });
 })();

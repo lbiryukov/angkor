@@ -4,6 +4,7 @@ const { BASE, shot, open, sleep } = require('./common');
 (async () => {
   const only = ['жесты', 'выбор'].includes(process.argv[2]) ? process.argv[2] : null, name = process.argv[only ? 3 : 2] || 'touch.png';
   const { b, p } = await open(); const cdp = await p.createCDPSession(); let bad = 0; await p.setViewport({ width: 390, height: 780, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  await p.evaluateOnNewDocument(() => localStorage.setItem('angkor.v1', JSON.stringify({ dayPick: 'day3' })));   /* день, который начинается с Ангкор-Вата */
   await p.goto(BASE + '/index.html#map', { waitUntil: 'load' });
   const calm = () => p.waitForFunction(() => { const d = AG.map.debug(); return !d.busy && (!d.stats || d.stats.ready); }, { timeout: 90000, polling: 100 });
   const view = () => p.evaluate(() => { const d = AG.map.debug(); return Object.assign({ layer: d.layer }, d.view); });

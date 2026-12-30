@@ -44,6 +44,9 @@ claude-header.top{display:flex;align-items:center;gap:10px;height:36px;flex:none
 .where{flex:1;min-width:0;border:0;background:none;padding:0 4px;height:28px;text-align:left;font-size:14px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .where b{font-weight:500;color:var(--ink)}
 .where .pin{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--muted);margin-right:7px;vertical-align:1px}
+.day-btn{flex:none;position:relative;height:36px;padding:0 4px 0 8px;border:0;background:none;display:flex;align-items:center;gap:7px;font-size:14px;font-weight:500;color:var(--accent);white-space:nowrap}
+.day-btn::after{content:"";width:7px;height:7px;margin-top:-4px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}
+.day-btn[aria-expanded="true"]::after{transform:rotate(-135deg);margin-top:4px}
 .where.live .pin{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 25%,transparent)}
 
 /* Каркас */
@@ -81,17 +84,24 @@ button.chip:active,.btn:active{background:color-mix(in srgb,var(--ink) 7%,var(--
 textarea.field{min-height:84px;resize:vertical;line-height:1.45}
 label.lbl{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
 
+/* Меню дня */
+.daymenu{position:absolute;inset:0;z-index:6}
+.daylist{position:absolute;top:6px;right:8px;width:min(348px,calc(100% - 16px));max-height:calc(100% - 12px);overflow-y:auto;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.2);padding:5px}
+.dayopt{width:100%;display:grid;grid-template-columns:22px 1fr;border:0;border-radius:9px;background:none;text-align:left;padding:6px 10px 7px 6px;min-height:44px;align-items:center}
+.dayopt:active{background:color-mix(in srgb,var(--ink) 7%,var(--surface))}
+.dayopt b{grid-column:2;font-size:15px;font-weight:500;line-height:1.3}
+.dayopt span{grid-column:2;font-size:13px;line-height:1.35;color:var(--muted)}
+.dayopt[aria-pressed="true"] b{color:var(--accent)}
+.dayopt[aria-pressed="true"]::before{content:"";grid-row:1;justify-self:center;width:6px;height:11px;margin-top:-3px;border:solid var(--accent);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.daylist hr{border:0;border-top:1px solid var(--line);margin:4px 6px}
+.dayfrom{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 6px 4px 28px;font-size:13.5px;color:var(--muted)}
+.dayfrom input{border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:4px 8px;min-height:38px;font-size:14px}
+
 /* Карта */
 #gl,#map{position:absolute;inset:0;width:100%;height:100%;display:block}
 #map{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;outline:none}
 #map.kb:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
-.routebar{position:absolute;left:12px;right:12px;top:10px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
-.routebar::-webkit-scrollbar{display:none}
-.routebar button{flex:none;border:1px solid var(--line);background:color-mix(in srgb,var(--surface) 94%,transparent);border-radius:999px;padding:6px 12px;font-size:13px;min-height:32px;color:var(--ink);white-space:nowrap}
-.routebar button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:500}
-.mapinfo{position:absolute;left:12px;right:12px;top:50px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;pointer-events:none}
-.routeinfo{max-width:100%;background:color-mix(in srgb,var(--surface) 94%,transparent);border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:12.5px;color:var(--muted)}
-.kingchip{pointer-events:auto;margin-left:auto;background:var(--accent);color:var(--accent-ink);border:0;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:500;min-height:32px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kingchip{position:absolute;right:12px;top:10px;max-width:calc(100% - 24px);background:var(--accent);color:var(--accent-ink);border:0;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:500;min-height:32px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mapui{position:absolute;right:10px;bottom:12px;display:flex;flex-direction:column;gap:8px;transition:bottom .15s}
 .mapui button,.mapui .grp{width:42px;border-radius:11px;border:1px solid var(--line);background:color-mix(in srgb,var(--surface) 95%,transparent);box-shadow:0 1px 5px rgba(0,0,0,.1)}
 .mapui button{height:42px;padding:0;font-size:22px;line-height:1;display:grid;place-items:center;touch-action:none}
@@ -103,11 +113,11 @@ label.lbl{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
 #z-north{perspective:90px}
 #needle{width:28px;height:28px;stroke:none}
 #needle .n{fill:var(--accent)} #needle .s{fill:var(--muted);opacity:.55}
-.maphint{position:absolute;left:12px;right:64px;bottom:66px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--surface) 96%,transparent);box-shadow:0 4px 16px rgba(0,0,0,.12);padding:9px 12px;font-size:13px;line-height:1.4;text-align:left;color:var(--muted)}
+.maphint{position:absolute;left:12px;right:64px;bottom:32px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--surface) 96%,transparent);box-shadow:0 4px 16px rgba(0,0,0,.12);padding:9px 12px;font-size:13px;line-height:1.4;text-align:left;color:var(--muted)}
 .maphint b{font-weight:600;color:var(--ink)}
-.scale{position:absolute;left:12px;bottom:14px;font-size:11.5px;color:var(--muted);display:flex;flex-direction:column;gap:2px;pointer-events:none;transition:bottom .15s;text-shadow:0 0 3px var(--bg),0 0 3px var(--bg)}
+.scale{position:absolute;left:12px;bottom:4px;font-size:11px;line-height:16px;color:var(--muted);display:flex;align-items:center;gap:6px;white-space:nowrap;pointer-events:none;transition:bottom .15s;text-shadow:0 0 3px var(--bg),0 0 3px var(--bg)}
 .scale i{display:block;height:5px;border:1.5px solid var(--muted);border-top:0}
-.scale small{align-self:flex-start;font-size:10px;line-height:1.3;margin-left:-5px;padding:1px 5px;border-radius:4px;background:color-mix(in srgb,var(--surface) 78%,transparent);text-shadow:none}
+.scale small{font-size:10px;margin:0 4px 0 -5px;padding:0 5px;border-radius:4px;background:color-mix(in srgb,var(--surface) 78%,transparent);text-shadow:none}
 .lifted .mapui,.lifted .scale{bottom:var(--lift,108px)}
 .lifted .maphint{display:none}
 .mapcard{position:absolute;left:10px;right:10px;bottom:10px;max-width:520px;margin:0 auto;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:5px 7px 8px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.16);cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -257,15 +267,15 @@ label.lbl{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
 <claude-header class="top">
   <span class="brand">Ангкор</span>
   <button class="where" id="where" type="button"><span class="pin"></span><span id="where-t">Место не отмечено</span></button>
+  <button class="day-btn" id="day-btn" type="button" aria-expanded="false" aria-controls="daymenu"></button>
 </claude-header>
 
 <main>
   <section class="view on" id="v-map" aria-label="Карта">
     <canvas id="gl" aria-hidden="true"></canvas>
     <canvas id="map" role="application" tabindex="0" aria-label="Карта археологического парка Ангкор. Стрелки двигают карту, со Shift поворачивают и наклоняют, плюс и минус меняют масштаб. Все места есть списком на вкладке «Храмы»."></canvas>
-    <div class="routebar" id="routebar" role="group" aria-label="Маршрут на карте"></div>
-    <div class="mapinfo"><div class="routeinfo" id="routeinfo" hidden></div><button class="kingchip" id="kingchip" type="button" hidden></button></div>
-    <div class="scale"><i id="scale-bar"></i><span id="scale-t"></span><small id="credit">© участники OpenStreetMap</small></div>
+    <button class="kingchip" id="kingchip" type="button" hidden></button>
+    <div class="scale"><small>© участники OpenStreetMap</small><i id="scale-bar"></i><span id="scale-t"></span></div>
     <button class="maphint" id="maphint" type="button" hidden><b>Двумя пальцами</b> карту можно приблизить, повернуть и наклонить. <b>Нажми на храм</b>, чтобы открыть его карточку.</button>
     <div class="mapui">
       <button type="button" id="z-north" aria-label="Повернуть на север"><svg id="needle" viewBox="0 0 24 24"><path class="n" d="M12 2l4.2 10H7.8z"/><path class="s" d="M12 22l4.2-10H7.8z"/></svg></button>
@@ -292,6 +302,7 @@ label.lbl{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
   <section class="view scroll" id="v-day" aria-label="День"><div class="pad" id="day-root"></div></section>
 
   <section class="sheet" id="sheet" hidden aria-label="Карточка храма"></section>
+  <div class="daymenu" id="daymenu" hidden></div>
 </main>
 
 <nav class="tabs" aria-label="Разделы">
