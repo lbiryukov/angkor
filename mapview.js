@@ -343,7 +343,7 @@
     const name = o => {
       const t = o.t, i = o.i, big = i.tier === 1, sel = i.sel, si = i.stop; if (!o.on) { if (si >= 0) loose.push({ ids: [si], x: o.x, y: o.y, r: 10 }); return; }
       const txt = big ? label(t).toUpperCase() : label(t); ctx.font = big ? '15.5px Forum, Georgia, serif' : (sel || si >= 0 ? '600 ' : '500 ') + '12px ' + FONT; spacing(big ? '0.8px' : '0px');
-      const tw = ctx.measureText(txt).width, hgt = big ? 15 : 13, n = si >= 0 ? 23 : 0, w = tw + n + (sel ? 14 : 0), dim = king && !i.hi && !sel;
+      const tw = ctx.measureText(txt).width, hgt = big ? 15 : 13, n = si < 0 ? 0 : sel ? ctx.measureText((si + 1) + ' · ').width : 23, w = tw + n + (sel ? 14 : 0), dim = king && !i.hi && !sel;
       const tries = [[o.x - w / 2, o.low + 4], [o.x - w / 2, o.top - hgt - 7], [o.x + o.r * 0.8 + 4, o.y - hgt / 2], [o.x - o.r * 0.8 - 4 - w, o.y - hgt / 2]]; let done = false;
       /* главным храмам можно лечь поверх соседней модели, если рядом с ней места нет */
       for (const p of big ? tries.concat(tries.map(q => q.concat(1))) : tries) {
