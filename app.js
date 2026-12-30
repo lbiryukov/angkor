@@ -407,11 +407,20 @@
   }
   const TICKET = { separate: 'отдельный', free: 'не нужен' };
   const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0 1 13 0c0 4.9-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>';
-  /* пункт «Что смотреть»: номер, название, где стоит, описание; метка ведёт к нему на карту */
-  function pointEl(id, i) {
-    const p = byId[id].pts[i], pin = p.s ? h('button', { class: 'pin', type: 'button', 'aria-label': 'Показать на карте: ' + p.t, onclick: () => AG.map.showPt(id, i) }) : null; if (pin) pin.innerHTML = PIN;
-    return h('div', { class: 'pt', 'data-id': id, 'data-n': i, 'data-k': i + 1 }, h('h4', { text: p.t }), pin, h('div', { class: 'w' }, h('b', { class: 'dst' }), p.w), h('p', { text: p.d }));
+  /* важность пункта: 1 — главное, 2 — стоит посмотреть, 3 — можно пропустить. Знаки в списке те же, что у меток на карте: сплошной кружок в кольце, тонкий контур, мелкий серый */
+  const lv = p => p.r || 2, LVL = ['', 'главное', 'стоит посмотреть', 'можно пропустить'];
+  function legend(list) {                           /* «главное 5, ещё 11, можно пропустить 7»; если все пункты равны (касса), показывать нечего */
+    const n = v => list.filter(p => lv(p) === v).length; if (n(2) === list.length) return null;
+    return h('span', { class: 'lg' }, [1, 2, 3].filter(n).map(v => h('span', { class: 'v' + v }, h('i'), (v === 2 && n(1) ? 'ещё' : LVL[v]) + '\u00a0' + n(v))));
   }
+  /* пункт «Что смотреть»: номер, название, где стоит, описание; метка ведёт к нему на карту. shut — свёрнут, раскрывается касанием в любом месте, сворачивается касанием названия; у того, что можно пропустить, видно почему */
+  function pointEl(id, i, shut) {
+    const p = byId[id].pts[i], v = lv(p), pin = p.s ? h('button', { class: 'pin', type: 'button', 'aria-label': 'Показать на карте: ' + p.t, onclick: () => AG.map.showPt(id, i) }) : null; if (pin) pin.innerHTML = PIN;
+    const e = h('div', { class: 'pt v' + v + (shut ? ' shut' : ''), 'data-id': id, 'data-n': i, 'data-k': i + 1, onclick: shut ? ev => { const s = e.classList.contains('shut'); if (s || ev.target.closest('h4')) roll(e, !s); } : null },
+      h('h4', null, shut ? h('button', { type: 'button', 'aria-expanded': 'false' }, p.t) : p.t), pin,
+      p.y ? h('div', { class: 'why', text: p.y }) : null, h('div', { class: 'w' }, h('b', { class: 'dst' }), p.w), h('p', { text: p.d })); return e;
+  }
+  function roll(e, shut) { const b = e.querySelector('h4 button'); if (b) { e.classList.toggle('shut', shut); b.setAttribute('aria-expanded', String(!shut)); } }
   /* сколько до каждого из показанных пунктов и в какую сторону */
   function paintDst(root) { root.querySelectorAll('.pt').forEach(e => { const f = pos && pos.src === 'gps' ? ptFrom(byId[e.dataset.id].pts[e.dataset.n], pos) : null; e.querySelector('.dst').textContent = f && f.d < 1500 ? fmtNear(f.d, pos.acc) + (f.d > 12 ? ', ' + windName(f.brg) : '') + ' · ' : ''; }); }
   /* n — открыть карточку сразу на пункте «Что смотреть» с этим номером (с нуля) */
@@ -461,10 +470,10 @@
     paintTxt();
     const listen = h('button', { class: 'btn play', 'data-listen': 'icon', type: 'button', hidden: true, onclick: () => speak([t.name + '.'].concat(spoken())) }, '▶');
 
-    /* что смотреть: первые шесть, остальные по нажатию; у каждого пункта метка ведёт к его месту на карте */
-    const pts = h('div', { class: 'pts' }), all = t.pts || [], CUT = all.length > 8 && !(n >= 6) ? 6 : all.length;
-    const upTo = n => { for (let i = pts.children.length; i < n; i++) pts.append(pointEl(id, i)); paintDst(pts); }; upTo(CUT); onMove = () => paintDst(pts);
-    const rest = all.length > CUT ? h('button', { class: 'btn sm wide', type: 'button', onclick: () => { upTo(all.length); rest.remove(); } }, 'Показать ещё ' + (all.length - CUT)) : null;
+    /* что смотреть: главное раскрыто, что можно пропустить — строкой с причиной; в длинном списке и остальное строками. Порядок и номера — по ходу осмотра, как на карте */
+    const all = t.pts || [], long = all.filter(p => lv(p) < 3).length > 8, shut = p => lv(p) > (long ? 1 : 2), pts = h('div', { class: 'pts' }, all.map((p, i) => pointEl(id, i, shut(p)))); paintDst(pts); onMove = () => paintDst(pts);
+    if (all[n]) roll(pts.children[n], false);
+    const rest = all.filter(shut).length > 1 ? h('button', { class: 'btn sm wide', type: 'button', onclick: () => { [...pts.children].forEach(e => roll(e, false)); rest.remove(); } }, 'Раскрыть все описания') : null;
     const placed = all.some(p => p.s) && AG.map.onMap(t);
 
     const near = T.filter(o => o !== t && o.id !== t.parent).map(o => ({ t: o, d: dist(t, o) })).sort((a, b) => a.d - b.d).slice(0, 6);
@@ -501,7 +510,7 @@
         top.el, strip, when,
         h('div', { class: 'acts' }, visBtn, hereBtn, h('button', { class: 'btn sm', type: 'button', onclick: () => { AG.cam.preset(id); go('camera'); } }, 'Камера')),
         h('div', { class: 'segrow' }, seg, listen), txt,
-        all.length ? sec('Что смотреть', placed ? h('button', { class: 'lnk', type: 'button', onclick: () => AG.map.showDetails(id) }, all.length + ' на карте') : h('span', { text: all.length }), pts, rest) : null,
+        all.length ? sec('Что смотреть', placed ? h('button', { class: 'lnk', type: 'button', onclick: () => AG.map.showDetails(id) }, all.length + ' на карте') : h('span', { text: all.length }), legend(all), pts, rest) : null,
         t.tips && t.tips.length ? sec('Практика', null, h('ul', { class: 'tips' }, t.tips.map(x => h('li', { text: x })))) : null,
         kids.length ? sec('Внутри', h('span', { text: kids.length }), h('div', { class: 'chips' }, kids.map(k => chip(k, label(k))))) : null,
         sec('Рядом', h('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + t.lat + ',' + t.lon, target: '_blank', rel: 'noopener' }, 'Google Maps ↗'),
@@ -671,7 +680,7 @@
   const AG = window.AG = {
     D, T, byId, MAPD, GROUPS, KINDS, IN_CLAUDE, HAS_CLAUDE, CAN_GPS, state, store, visited, AI, $, h,
     dist, bearing, fmtDist, fmtTime, fmtDur, hoursText, label, brief, paragraphs,
-    pos: () => pos, nearest, xy, ptFrom, nearPts, lookAt, fmtNear, windName, pointEl, paintDst, currentTemple, farFromPark, markHere, go, openTemple, closeSheet, heading, ask, aiError, speak, stopVoice, refreshVoice,
+    pos: () => pos, nearest, xy, ptFrom, nearPts, lookAt, fmtNear, windName, lv, legend, pointEl, paintDst, currentTemple, farFromPark, markHere, go, openTemple, closeSheet, heading, ask, aiError, speak, stopVoice, refreshVoice,
     map: {}, cam: {},
     boot() {
       const hot = window.claude && window.claude.hot;

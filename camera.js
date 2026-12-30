@@ -355,10 +355,10 @@
           h('button', { class: 'btn primary', type: 'button', onclick: () => AG.openTemple(t.id) }, 'Открыть карточку'),
           h('button', { class: 'btn quiet', 'data-listen': '1', type: 'button', hidden: true, onclick: () => AG.speak([t.name + '.', t.s, t.m]) }, 'Слушать'),
           !s.gps && !(AG.pos() && AG.pos().id === t.id) ? h('button', { class: 'btn', type: 'button', onclick: e => { AG.markHere(t.id); e.target.textContent = '● Отмечено'; e.target.classList.add('on'); } }, 'Я здесь') : null));
-      /* по геопозиции — ближайшие пункты, без неё — первые */
-      const by = s.gps && !AG.farFromPark() ? AG.nearPts(s.pos, 400, t.id).map(o => o.n) : [], six = (by.length > 2 ? by : (t.pts || []).map((p, i) => i)).slice(0, 6);
+      /* по геопозиции — ближайшие пункты, без неё — самые важные, по ходу осмотра */
+      const by = s.gps && !AG.farFromPark() ? AG.nearPts(s.pos, 400, t.id).map(o => o.n) : [], P = t.pts || [], six = by.length > 2 ? by.slice(0, 6) : P.map((p, i) => i).sort((a, b) => AG.lv(P[a]) - AG.lv(P[b]) || a - b).slice(0, 6).sort((a, b) => a - b);
       if (t.pts && t.pts.length) box.append(h('h2', { class: 'sec-h', text: by.length > 2 ? 'Что смотреть рядом' : 'Что смотреть' }),
-        h('div', { class: 'pts' }, six.map(i => AG.pointEl(t.id, i))),
+        h('div', { class: 'pts' }, six.map(i => AG.pointEl(t.id, i, AG.lv(P[i]) === 3))),
         t.pts.length > 6 ? h('div', { class: 'row-btns' }, h('button', { class: 'btn quiet', type: 'button', onclick: () => AG.openTemple(t.id) }, 'Ещё ' + (t.pts.length - 6) + ' в карточке →')) : null);
     }
     if (recT && recT !== subject && phase === 'done') box.append(h('div', { class: 'row-btns' }, h('button', { class: 'btn', type: 'button', onclick: () => AG.openTemple(recT.id) }, 'Открыть: ' + label(recT))));
