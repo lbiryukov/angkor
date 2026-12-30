@@ -149,7 +149,7 @@
       const cur = currentTemple(), n = nearest()[0];
       if (cur) t.append('Ты здесь: ', h('b', { text: cur.name }));
       else if (farFromPark()) t.append('До Ангкора ', h('b', { text: fmtDist(dist(pos, byId['angkor-wat'])) }));
-      else t.append('Ближайший: ', h('b', { text: label(n.t) }), ' · ' + fmtDist(n.d));
+      else t.append(h('b', { text: label(n.t) }), ' · ' + fmtDist(n.d));   /* без «Ближайший»: рядом в шапке стоит меню дня */
     }
     $('#z-me').hidden = !pos || pos.src !== 'gps' || !AG.map.onMap(pos);
   }
@@ -171,7 +171,7 @@
       if (err.code === 1) { navigator.geolocation.clearWatch(watchId); watchId = null; store.set('gps', false); }
       if (pos && pos.src === 'gps') pos = manualPos();
       updateWhere(); AG.map.redraw();
-      if (!pos) $('#where-t').textContent = err.code === 1 ? 'Геопозиция запрещена в браузере' : 'Жду сигнал GPS…';
+      if (!pos) $('#where-t').textContent = err.code === 1 ? 'Геопозиция запрещена' : 'Жду сигнал GPS…';
     }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
   }
   let onMove = null;                                /* открытая карточка обновляет расстояния до деталей */
@@ -186,6 +186,65 @@
     lastList = 0;
   }
 
+  /* ---------- день поездки: меню в шапке ---------- */
+  /* dayPick: 'auto' — текущий день, '' — без маршрута, иначе id маршрута. Дни идут подряд от tripStart (ГГГГ-ММ-ДД).
+     Эту дату вводит читатель, и хранится она только в его браузере: репозиторий публичный. */
+  const DAYS = D.routes, MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+  const dayPick = () => { const p = store.get('dayPick', 'auto'); return p === '' || DAYS.some(r => r.id === p) ? p : 'auto'; };
+  /* который сегодня день поездки по времени Ангкора: 0 — первый, меньше нуля — ещё не началась, null — дата не указана */
+  function tripDay() { const d = Date.parse(store.get('tripStart', '')); return isNaN(d) ? null : Math.floor((Date.now() + 7 * 3600e3) / 864e5) - d / 864e5; }
+  const autoRoute = () => DAYS[Math.max(0, Math.min(DAYS.length - 1, tripDay() || 0))];
+  const dayRoute = () => DAYS.find(r => r.id === dayPick()) || autoRoute();
+  function autoText() {
+    const n = tripDay(), r = autoRoute().tab.replace(' ', '\u00a0'); if (n === null) return 'Укажи внизу дату первого дня, пока ' + r;
+    const d = new Date(store.get('tripStart', ''));
+    return n < 0 ? 'Поездка начнётся ' + d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ', пока ' + r : n < DAYS.length ? 'Сегодня ' + r : 'Поездка закончилась, показан ' + r;
+  }
+  let shownDay = null;
+  function applyDay() {
+    const id = dayPick() === '' ? '' : dayRoute().id; shownDay = id;
+    AG.map.setRoute(id, !!id); paintDay(); if (state.tab === 'day' && !state.open) renderDay();
+  }
+  /* на вкладке «День» расписание есть всегда, поэтому «Без маршрута» относится только к карте */
+  function paintDay() {
+    const b = $('#day-btn'), none = dayPick() === '' && state.tab !== 'day';
+    b.hidden = state.tab !== 'map' && state.tab !== 'day'; b.textContent = none ? 'Маршрут' : dayRoute().tab;
+    b.setAttribute('aria-label', 'День поездки: ' + (none ? 'без маршрута' : dayRoute().tab + (dayPick() === 'auto' ? ', текущий' : '')));
+  }
+  function chooseDay(p) { store.set('dayPick', p); closeSheet(); applyDay(); }
+  function dayMenu(on) {
+    const m = $('#daymenu'), b = $('#day-btn'); m.hidden = !on; m.textContent = ''; b.setAttribute('aria-expanded', String(on)); if (!on) return;
+    const now = dayPick() === '' && state.tab === 'day' ? 'auto' : dayPick(), auto = h('span', { text: autoText() });
+    const opt = (p, name, sub) => h('button', { class: 'dayopt', type: 'button', 'aria-pressed': String(p === now), onclick: () => {
+      chooseDay(p); if (p !== 'auto' || tripDay() !== null) { dayMenu(false); b.focus(); return; }
+      dayMenu(true); const f = $('#trip-start'); f.focus(); try { f.showPicker(); } catch (e) { /* старый браузер: поле просто в фокусе */ }
+    } }, h('b', { text: name }), sub);
+    const from = h('input', { type: 'date', id: 'trip-start', value: store.get('tripStart', '') });
+    from.addEventListener('change', () => { store.set('tripStart', from.value); auto.textContent = autoText(); applyDay(); });
+    m.append(h('div', { class: 'daylist' }, opt('auto', 'Текущий день', auto), h('hr'),
+      DAYS.map(r => opt(r.id, r.tab + '. ' + r.name, h('span', { text: AG.map.routeText(r.id) }))),
+      state.tab === 'map' ? opt('', 'Без маршрута') : null, h('hr'),
+      h('label', { class: 'dayfrom' }, 'Первый день', from)));
+    $('.dayopt[aria-pressed="true"]', m).focus();
+  }
+  $('#day-btn').addEventListener('click', () => dayMenu($('#daymenu').hidden));
+  $('#daymenu').addEventListener('click', e => { if (e.target.id === 'daymenu') dayMenu(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#daymenu').hidden) { dayMenu(false); $('#day-btn').focus(); } });
+  /* телефон проснулся на следующее утро со старой страницей: переходим на новый день */
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && shownDay !== null && dayPick() === 'auto' && dayRoute().id !== shownDay) applyDay(); });
+
+  /* ---------- во весь экран ---------- */
+  /* Прячет панели браузера: сам он их не уберёт, потому что страница не прокручивается. Кнопки нет там, где она не нужна
+     (установлено на домашний экран) или не сработает (Safari на iPhone, встроенная страница без разрешения). */
+  const fullBtn = $('#full-btn');
+  function paintFull() { fullBtn.setAttribute('aria-label', document.fullscreenElement ? 'Показать панели браузера' : 'Во весь экран'); }
+  fullBtn.hidden = !document.fullscreenEnabled || matchMedia('(display-mode: standalone)').matches;
+  fullBtn.addEventListener('click', () => {
+    const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    if (p) p.catch(() => {});   /* браузер отказал: всё остаётся как было */
+  });
+  document.addEventListener('fullscreenchange', paintFull); paintFull();
+
   /* ---------- вкладки и адрес ---------- */
   function setHash(name) { try { history.replaceState(null, '', '#' + name); } catch (e) { /* в песочнице адрес может быть недоступен */ } }
   function go(tab) {
@@ -195,6 +254,7 @@
     state.tab = tab;
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + tab));
     document.querySelectorAll('.tabs button').forEach(b => { if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    dayMenu(false); paintDay();
     if (tab === 'map') AG.map.resize();
     if (tab === 'temples') renderList();
     if (tab === 'day') renderDay();
@@ -508,8 +568,7 @@
   }
   function renderDay() {
     const root = $('#day-root'); root.textContent = '';
-    const sun = sunTimes(), dstr = sun.date.getUTCDate() + ' ' + ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'][sun.date.getUTCMonth()];
-    const ri = Math.min(D.routes.length - 1, store.get('route', 0)), R = D.routes[ri];
+    const sun = sunTimes(), dstr = sun.date.getUTCDate() + ' ' + MONTHS[sun.date.getUTCMonth()], R = dayRoute();
     const mainOnly = store.get('mainOnly', false);
     const starts = store.get('starts', {}), start = starts[R.id] || R.start;
 
@@ -551,12 +610,11 @@
     sel.value = String(START_OPTS.includes(start) ? start : R.start);
     sel.addEventListener('change', () => { starts[R.id] = +sel.value; store.set('starts', starts); renderDay(); });
     root.append(h('div', { class: 'card' },
-      h('h3', { text: 'Маршрут' }),
-      h('div', { class: 'seg', role: 'group', 'aria-label': 'Маршрут дня' }, D.routes.map((r, i) => h('button', { type: 'button', 'aria-pressed': String(i === ri), onclick: () => { store.set('route', i); renderDay(); } }, r.tab || r.name))),
-      h('p', { class: 'small muted', text: R.name + '. ' + R.sub + '.' }),
+      h('h3', { text: R.tab + '. ' + R.name }),
+      h('p', { class: 'small muted', text: R.sub + '.' }),
       h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:8px' }, sel,
         !R.stops.some(sp => sp.opt) ? null : h('button', { class: 'btn' + (mainOnly ? ' on' : ''), type: 'button', 'aria-pressed': String(mainOnly), onclick: () => { store.set('mainOnly', !mainOnly); renderDay(); } }, mainOnly ? '✓ Только главное' : 'Только главное')),
-      h('div', { class: 'row-btns' }, h('button', { class: 'btn primary', type: 'button', onclick: () => { AG.map.setRoute(R.id, true); go('map'); } }, 'Показать на карте')),
+      h('div', { class: 'row-btns' }, h('button', { class: 'btn primary', type: 'button', onclick: () => { chooseDay(dayPick() || R.id); go('map'); } }, 'Показать на карте')),
       h('div', { class: 'sched' }, rows.map(r => h('div', { class: 'stop' + (r.tm ? '' : ' rest') + (r.tm && visited[r.tm.id] ? ' vis' : '') },
         h('div', { class: 'tm', text: fmtTime(r.arr) }),
         h('div', null,
@@ -600,7 +658,8 @@
     if (done) about.append(h('div', { class: 'row-btns' }, reset));
     if (IN_CLAUDE) about.append(h('p', { class: 'small muted', text: 'Внутри Claude страница не получает геопозицию и не работает без сети. Место отмечается кнопкой «Я здесь» в карточке или снимком на вкладке «Камера».' }));
     else about.append(h('p', { class: 'small muted', text: (CAN_GPS ? 'Геопозиция включается нажатием на строку в шапке. Страница сохраняется в кэше и открывается без сети. ' : 'Геопозиция работает только при открытии по HTTPS. ') + 'Снимки, заметки и геопозиция остаются в телефоне и никуда не отправляются.' }));
-    about.append(h('p', { class: 'small muted', text: 'Карта построена по данным участников OpenStreetMap (лицензия ODbL). Модели храмов схематичные: место взято из OpenStreetMap, формы и размеры приблизительные, а поля, деревья и часть домов нарисованы для вида. Издали модели крупнее масштаба. Метки «Что смотреть» расставлены по контурам и описаниям; пунктирный кружок значит, что место примерное. Тексты написал Claude по своим знаниям. По источникам сверена только часть практических сведений; что не проверено, сказано в конце каждой карточки.' }));
+    if (!IN_CLAUDE && !fullBtn.hidden) about.append(h('p', { class: 'small muted', text: 'Панели браузера убирает кнопка со стрелками на карте. Чтобы их не было совсем, добавь страницу на домашний экран из меню браузера.' }));
+    about.append(h('p', { class: 'small muted', text: 'Карта построена по данным участников OpenStreetMap (лицензия ODbL). Метки «Что смотреть» расставлены по контурам и описаниям; пунктирный кружок значит, что место примерное. Тексты написал Claude по своим знаниям. По источникам сверена только часть практических сведений; что не проверено, сказано в конце каждой карточки.' }));
     root.append(about);
   }
 
@@ -619,7 +678,7 @@
   function start(data) {
     data = data || {};
     if (store.get('apiKey', '')) store.set('apiKey', '');
-    AG.map.init(); renderTimeline(); AG.cam.init();
+    AG.map.init(); applyDay(); renderTimeline(); AG.cam.init();
     pos = manualPos(); updateWhere();
     const name = (location.hash || '').slice(1);
     const tab = TABS.includes(name) ? name : byId[name] ? 'temples' : TABS.includes(data.tab) ? data.tab : 'map';

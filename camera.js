@@ -235,7 +235,7 @@
     else top.append(h('span', { class: 'cam-chip', text: AG.CAN_GPS ? 'Геопозиция выключена' : 'Место не отмечено' }));
     if (!AG.IN_CLAUDE && Recog.state === 'loading') top.append(h('span', { class: 'cam-chip', text: 'Загружаю модель распознавания…' }));
     else if (!AG.IN_CLAUDE && Recog.state === 'none') top.append(h('span', { class: 'cam-chip', text: 'Модель не загружена: один раз нужна сеть' }));
-    const by = p && p.src === 'gps' && !AG.farFromPark() ? AG.nearPts(p, 30)[0] : null; if (by) top.append(h('span', { class: 'cam-chip' }, 'Рядом: ', h('b', { text: by.pt.t }), ' · ' + AG.fmtNear(by.d, p.acc).replace('рядом', 'в двух шагах')));
+    const by = p && p.src === 'gps' && !AG.farFromPark() ? AG.nearPts(p, 30)[0] : null; const far = by && AG.fmtNear(by.d, p.acc); if (by) top.append(h('span', { class: 'cam-chip' }, 'Рядом: ', h('b', { text: by.pt.t }), far === 'рядом' ? '' : ' · ' + far));
     if (heading != null) top.append(h('span', { class: 'cam-chip', text: 'Смотришь на ' + windName(heading) }));
     const ahead = lookingAt()[0];
     if (ahead) top.append(h('span', { class: 'cam-chip' }, 'Впереди: ', h('b', { text: label(ahead.t) }), ' · ' + AG.fmtDist(ahead.d)));
