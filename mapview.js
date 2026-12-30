@@ -218,8 +218,8 @@
   function points(F, shape) { ctx.beginPath(); F.forEach(h => { shape.forEach((q, i) => { const x = h[0] + (h[2] * q[0] - h[3] * q[1]) * h[4] / view.z, y = h[1] + (h[3] * q[0] + h[2] * q[1]) * h[4] / view.z; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); }); }
 
   /* Направление движения: стрелки на линии. Одну дорогу за день проезжаешь и туда, и обратно, а то и трижды, поэтому маршрут сначала делим на куски без повторов:
-     { l — перегон, a и b — от какого до какого метра, two — ездим в обе стороны, no — где стрелок не ставить }. Повтором считаем проход не дальше NEAR метров от прежнего и вдоль него. */
-  const FLOW = new Map(), BIT = 20, NEAR = 26;
+     { l — перегон, a и b — от какого до какого метра, two — ездим в обе стороны, no — где стрелок не ставить }. Повтором считаем проход вдоль прежнего и не дальше SIDE метров от него вбок: соседняя дорожка — уже другая дорога. */
+  const FLOW = new Map(), BIT = 20, NEAR = 26, SIDE = 11;
   function flow(id) {
     if (FLOW.has(id)) return FLOW.get(id); const Q = [], grid = new Map(), out = [], cell = (x, y) => Math.floor(x / NEAR) + ':' + Math.floor(y / NEAR); let run = 0;
     (LY.routes[id] || []).forEach(l => {
@@ -230,11 +230,13 @@
     });
     Q.forEach(q => {
       q.t = 1; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) (grid.get(cell(q.x + i * NEAR, q.y + j * NEAR)) || []).forEach(o => {
-        const c = q.u * o.u + q.v * o.v; if (Math.abs(c) < 0.6 || Math.abs(o.at - q.at) < (c > 0 ? 4 : 1.5) * BIT || Math.hypot(o.x - q.x, o.y - q.y) > NEAR) return; if (o.n < q.n) q.t = 0; else if (c < 0 && q.t) q.t = 2;
+        const c = q.u * o.u + q.v * o.v, x = o.x - q.x, y = o.y - q.y; if (Math.abs(c) < 0.75 || (c > 0 && Math.abs(o.at - q.at) < 4 * BIT) || Math.abs(x * q.u + y * q.v) > BIT * 0.8 || Math.abs(x * q.v - y * q.u) > SIDE) return;
+        if (Math.abs(o.at - q.at) < 1.5 * BIT) q.tip = true; else if (o.n < q.n) q.t = 0; else if (c < 0 && q.t) q.t = 2;
       });
     });
-    /* обрывки короче 60 м — неровности линии и заезды к воротам: относим их к куску, который шёл перед ними, но стрелок там не ставим */
-    Q.forEach(q => { const w = out[out.length - 1]; if (w && w.l === q.l && w.t === q.t) w.b = q.b; else out.push({ l: q.l, a: q.a, b: q.b, t: q.t, no: [] }); });
+    /* tip — разворот на месте: в самом его конце стрелка только запутает.
+       Обрывки короче 60 м — неровности линии и заезды к воротам: относим их к куску, который шёл перед ними, но стрелок там не ставим */
+    Q.forEach(q => { const w = out[out.length - 1]; if (w && w.l === q.l && w.t === q.t) w.b = q.b; else out.push({ l: q.l, a: q.a, b: q.b, t: q.t, no: [] }); if (q.tip) out[out.length - 1].no.push([q.a, q.b]); });
     for (let i = 1; i < out.length; i++) { const w = out[i - 1], q = out[i]; if (w.l === q.l && (q.b - q.a < 60 || q.t === w.t)) { if (q.t !== w.t) w.no.push([q.a, q.b]); w.no.push(...q.no); w.b = q.b; out.splice(i--, 1); } }
     const r = out.filter(q => q.t).map(q => ({ l: q.l, a: q.a, b: q.b, two: q.t === 2, no: q.no })); FLOW.set(id, r); return r;
   }
@@ -242,8 +244,8 @@
   function along(l, s) { let i = 0, j = l.s.length - 1; while (j - i > 1) { const m = (i + j) >> 1; if (l.s[m] <= s) i = m; else j = m; } const t = cl((s - l.s[i]) / (l.s[j] - l.s[i] || 1), 0, 1), p = l.p; return [p[2 * i] + (p[2 * j] - p[2 * i]) * t, p[2 * i + 1] + (p[2 * j + 1] - p[2 * i + 1]) * t]; }
   /* насколько прямая дорога на h метров в обе стороны от точки s: 1 — прямая, меньше — излом или край */
   const straight = (l, s, h) => { const a = along(l, s - h), b = along(l, s + h); return Math.hypot(b[0] - a[0], b[1] - a[1]) / 2 / h; };
-  /* Стрелка делит свой отрезок lo–hi на два, в каждом потом вырастает следующая. Ставим её у середины, но на прямом месте; h — запас на неё в том масштабе, где она появляется */
   const barred = (q, s) => q.no.some(e => s >= e[0] && s <= e[1]);
+  /* Стрелка делит свой отрезок lo–hi на два, в каждом потом вырастает следующая. Ставим её у середины, но на прямом месте; h — запас на неё в том масштабе, где она появляется */
   function node(q, lo, hi) {
     const w = hi - lo, h = (lo === q.a && hi === q.b ? Math.min(w * 0.2, 300) : w * 0.065) * (q.two ? 1.6 : 1); let best = -1, s = lo;
     for (const j of [0, 1, -1, 2, -2, 3, -3]) { const m = (lo + hi) / 2 + w * j / 16, v = barred(q, m) ? 0 : Math.min(straight(q.l, m, h), straight(q.l, m, h / 4)); if (v > best + 0.02) { best = v; s = m; } if (v > 0.97) break; }
