@@ -49,6 +49,10 @@
     if (m < 950) return Math.max(10, Math.round(m / 10) * 10) + ' м';
     return (m / 1000).toFixed(m < 9500 ? 1 : 0).replace('.', ',') + ' км';
   }
+  /* до детали внутри храма: точнее пяти метров GPS не скажет; acc — погрешность приёмника */
+  const fmtNear = (m, acc) => (m < Math.max(6, (acc || 0) * 0.6) ? 'рядом' : m < 100 ? '≈ ' + Math.round(m / 5) * 5 + ' м' : fmtDist(m));
+  const WIND = ['север', 'северо-восток', 'восток', 'юго-восток', 'юг', 'юго-запад', 'запад', 'северо-запад'];
+  const windName = d => WIND[Math.round((d % 360 + 360) % 360 / 45) % 8];
   const fmtTime = min => { min = Math.round(min); return Math.floor(min / 60) + ':' + String(min % 60).padStart(2, '0'); };
   const fmtDur = min => (min < 60 ? min + ' мин' : (min % 60 ? Math.floor(min / 60) + ' ч ' + (min % 60) + ' мин' : (min / 60) + ' ч'));
   const hoursText = t => (t.open == null || t.close == null ? 'в любое время' : fmtTime(t.open) + '–' + fmtTime(t.close));
@@ -82,7 +86,7 @@
   const CAN_GPS = !IN_CLAUDE && 'geolocation' in navigator && window.isSecureContext !== false;
 
   /* ---------- состояние ---------- */
-  const state = { tab: 'map', open: null, sort: store.get('sort', 'group'), q: '', king: null, sel: null };
+  const state = { tab: 'map', open: null, sort: store.get('sort', 'group'), q: '', king: null, sel: null, pt: null, det: null };   /* sel — выбранное место, pt — выбранная деталь { id, n }, det — чьи детали попросили показать */
   const visited = store.get('visited', {}), notes = store.get('notes', {});
   let depth = store.get('depth', 's');
   let pos = null;
@@ -105,6 +109,34 @@
     return best;
   }
   const farFromPark = () => !!pos && dist(pos, byId['angkor-wat']) > 80000;
+
+  /* ---------- детали: где стоят пункты «Что смотреть» ----------
+     Место пункта — поле s (а если он сам отдельное место, ещё и o — id этого места): части { g: [x, y, …] в метрах карты, f: куда обращена деталь, v: куда с этой точки смотреть (азимуты), a: место примерное }. */
+  const O = MAPD.origin || [103.859, 13.4412], K = MAPD.k || [108271, 110574];
+  const xy = p => [(p.lon - O[0]) * K[0], (p.lat - O[1]) * K[1]];
+  /* ближайшая к (x, y) точка части: [x, y, расстояние]; барельеф — ломаная, остальное — одна точка */
+  function foot(g, x, y) {
+    let b = [g[0], g[1], Math.hypot(g[0] - x, g[1] - y)];
+    for (let i = 2; i < g.length; i += 2) {
+      const ax = g[i - 2], ay = g[i - 1], dx = g[i] - ax, dy = g[i + 1] - ay, k = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))), px = ax + dx * k, py = ay + dy * k, d = Math.hypot(px - x, py - y);
+      if (d < b[2]) b = [px, py, d];
+    }
+    return b;
+  }
+  /* от места p до детали: метры, азимут и ближайшая часть */
+  function ptFrom(pt, p) {
+    if (!pt || !pt.s || !p) return null; const [x, y] = xy(p); let best = null;
+    pt.s.forEach(q => { const f = foot(q.g, x, y); if (!best || f[2] < best.d) best = { d: f[2], brg: (Math.atan2(f[0] - x, f[1] - y) / RAD + 360) % 360, q }; });
+    return best;
+  }
+  /* детали ближе lim метров, от ближней к дальней; id — только одного места */
+  function nearPts(p, lim, id) {
+    const out = []; if (!p) return out;
+    (id ? [byId[id]] : T).forEach(t => { if (!id && dist(p, t) > lim + 1300) return; (t.pts || []).forEach((pt, n) => { const f = pt.o ? null : ptFrom(pt, p); if (f && f.d <= lim) out.push({ id: t.id, n, pt, d: f.d, brg: f.brg, q: f.q }); }); });
+    return out.sort((a, b) => a.d - b.d);
+  }
+  /* куда повернуться лицом: к стене — против того, куда она обращена, с точки обзора — в её сторону */
+  const lookAt = q => (q && q.f != null ? (q.f + 180) % 360 : q && q.v != null ? q.v : null);
 
   /* ---------- шапка: где я ---------- */
   function updateWhere() {
@@ -142,8 +174,9 @@
       if (!pos) $('#where-t').textContent = err.code === 1 ? 'Геопозиция запрещена в браузере' : 'Жду сигнал GPS…';
     }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
   }
+  let onMove = null;                                /* открытая карточка обновляет расстояния до деталей */
   function setPos(p) {
-    pos = p; updateWhere(); AG.map.redraw(); AG.cam.onPos();
+    pos = p; updateWhere(); AG.map.onPos(); AG.map.redraw(); AG.cam.onPos(); if (onMove) onMove();
     const now = Date.now();
     if (now - lastList > 5000) { lastList = now; if (state.tab === 'temples' && !state.open) renderList(); }
   }
@@ -309,9 +342,18 @@
       model.el) };
   }
   const TICKET = { separate: 'отдельный', free: 'не нужен' };
-  function openTemple(id) {
+  const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0 1 13 0c0 4.9-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>';
+  /* пункт «Что смотреть»: номер, название, где стоит, описание; метка ведёт к нему на карту */
+  function pointEl(id, i) {
+    const p = byId[id].pts[i], pin = p.s ? h('button', { class: 'pin', type: 'button', 'aria-label': 'Показать на карте: ' + p.t, onclick: () => AG.map.showPt(id, i) }) : null; if (pin) pin.innerHTML = PIN;
+    return h('div', { class: 'pt', 'data-id': id, 'data-n': i, 'data-k': i + 1 }, h('h4', { text: p.t }), pin, h('div', { class: 'w' }, h('b', { class: 'dst' }), p.w), h('p', { text: p.d }));
+  }
+  /* сколько до каждого из показанных пунктов и в какую сторону */
+  function paintDst(root) { root.querySelectorAll('.pt').forEach(e => { const f = pos && pos.src === 'gps' ? ptFrom(byId[e.dataset.id].pts[e.dataset.n], pos) : null; e.querySelector('.dst').textContent = f && f.d < 1500 ? fmtNear(f.d, pos.acc) + (f.d > 12 ? ', ' + windName(f.brg) : '') + ' · ' : ''; }); }
+  /* n — открыть карточку сразу на пункте «Что смотреть» с этим номером (с нуля) */
+  function openTemple(id, n) {
     const t = byId[id]; if (!t) return;
-    stopVoice();
+    stopVoice(); onMove = null;
     state.open = id;
     const sh = $('#sheet'); sh.textContent = ''; sh.hidden = false; sh.scrollTop = 0; sh.classList.remove('deep');
     setHash(id);
@@ -355,11 +397,11 @@
     paintTxt();
     const listen = h('button', { class: 'btn play', 'data-listen': 'icon', type: 'button', hidden: true, onclick: () => speak([t.name + '.'].concat(spoken())) }, '▶');
 
-    /* что смотреть: первые шесть, остальные по нажатию */
-    const pts = h('div', { class: 'pts' }), all = t.pts || [], CUT = all.length > 8 ? 6 : all.length;
-    const point = p => h('div', { class: 'pt' }, h('h4', { text: p.t }), p.w ? h('div', { class: 'w', text: p.w }) : null, h('p', { text: p.d }));
-    pts.append(...all.slice(0, CUT).map(point));
-    const rest = all.length > CUT ? h('button', { class: 'btn sm wide', type: 'button', onclick: () => { pts.append(...all.slice(CUT).map(point)); rest.remove(); } }, 'Показать ещё ' + (all.length - CUT)) : null;
+    /* что смотреть: первые шесть, остальные по нажатию; у каждого пункта метка ведёт к его месту на карте */
+    const pts = h('div', { class: 'pts' }), all = t.pts || [], CUT = all.length > 8 && !(n >= 6) ? 6 : all.length;
+    const upTo = n => { for (let i = pts.children.length; i < n; i++) pts.append(pointEl(id, i)); paintDst(pts); }; upTo(CUT); onMove = () => paintDst(pts);
+    const rest = all.length > CUT ? h('button', { class: 'btn sm wide', type: 'button', onclick: () => { upTo(all.length); rest.remove(); } }, 'Показать ещё ' + (all.length - CUT)) : null;
+    const placed = all.some(p => p.s) && AG.map.onMap(t);
 
     const near = T.filter(o => o !== t && o.id !== t.parent).map(o => ({ t: o, d: dist(t, o) })).sort((a, b) => a.d - b.d).slice(0, 6);
     const kids = T.filter(o => o.parent === id), chip = (o, text, cls) => h('button', { class: 'chip' + (cls || ''), type: 'button', onclick: () => openTemple(o.id) }, text);
@@ -395,7 +437,7 @@
         top.el, strip, when,
         h('div', { class: 'acts' }, visBtn, hereBtn, h('button', { class: 'btn sm', type: 'button', onclick: () => { AG.cam.preset(id); go('camera'); } }, 'Камера')),
         h('div', { class: 'segrow' }, seg, listen), txt,
-        all.length ? sec('Что смотреть', h('span', { text: all.length }), pts, rest) : null,
+        all.length ? sec('Что смотреть', placed ? h('button', { class: 'lnk', type: 'button', onclick: () => AG.map.showDetails(id) }, all.length + ' на карте') : h('span', { text: all.length }), pts, rest) : null,
         t.tips && t.tips.length ? sec('Практика', null, h('ul', { class: 'tips' }, t.tips.map(x => h('li', { text: x })))) : null,
         kids.length ? sec('Внутри', h('span', { text: kids.length }), h('div', { class: 'chips' }, kids.map(k => chip(k, label(k))))) : null,
         sec('Рядом', h('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + t.lat + ',' + t.lon, target: '_blank', rel: 'noopener' }, 'Google Maps ↗'),
@@ -409,11 +451,12 @@
     if (when) { const q = when.firstChild; more.hidden = q.scrollHeight <= q.clientHeight + 2; if (more.hidden) when.classList.remove('cut'); }
     sh.onscroll = () => sh.classList.toggle('deep', top.title.getBoundingClientRect().bottom < sh.getBoundingClientRect().top + 44);
     top.start(); refreshVoice(); refreshAsk();
+    const goal = n != null && pts.children[n]; if (goal) { sh.scrollTop = goal.getBoundingClientRect().top - sh.getBoundingClientRect().top - 64; goal.classList.add('hit'); }
   }
   function refreshAsk() { const b = $('#ask-box'); if (b) b.hidden = !(AI.ready && AI.kind); }
   function closeSheet(silent) {
     if (!state.open) return;
-    stopVoice(); state.open = null;
+    stopVoice(); state.open = null; onMove = null;
     const sh = $('#sheet'); sh.hidden = true; sh.textContent = '';
     if (!silent) {
       setHash(state.tab);
@@ -557,7 +600,7 @@
     if (done) about.append(h('div', { class: 'row-btns' }, reset));
     if (IN_CLAUDE) about.append(h('p', { class: 'small muted', text: 'Внутри Claude страница не получает геопозицию и не работает без сети. Место отмечается кнопкой «Я здесь» в карточке или снимком на вкладке «Камера».' }));
     else about.append(h('p', { class: 'small muted', text: (CAN_GPS ? 'Геопозиция включается нажатием на строку в шапке. Страница сохраняется в кэше и открывается без сети. ' : 'Геопозиция работает только при открытии по HTTPS. ') + 'Снимки, заметки и геопозиция остаются в телефоне и никуда не отправляются.' }));
-    about.append(h('p', { class: 'small muted', text: 'Карта построена по данным участников OpenStreetMap (лицензия ODbL). Модели храмов схематичные: место взято из OpenStreetMap, формы и размеры приблизительные, а поля, деревья и часть домов нарисованы для вида. Издали модели крупнее масштаба. Тексты написал Claude по своим знаниям. По источникам сверена только часть практических сведений; что не проверено, сказано в конце каждой карточки.' }));
+    about.append(h('p', { class: 'small muted', text: 'Карта построена по данным участников OpenStreetMap (лицензия ODbL). Модели храмов схематичные: место взято из OpenStreetMap, формы и размеры приблизительные, а поля, деревья и часть домов нарисованы для вида. Издали модели крупнее масштаба. Метки «Что смотреть» расставлены по контурам и описаниям; пунктирный кружок значит, что место примерное. Тексты написал Claude по своим знаниям. По источникам сверена только часть практических сведений; что не проверено, сказано в конце каждой карточки.' }));
     root.append(about);
   }
 
@@ -565,7 +608,7 @@
   const AG = window.AG = {
     D, T, byId, MAPD, GROUPS, KINDS, IN_CLAUDE, HAS_CLAUDE, CAN_GPS, state, store, visited, AI, $, h,
     dist, bearing, fmtDist, fmtTime, fmtDur, hoursText, label, brief, paragraphs,
-    pos: () => pos, nearest, currentTemple, farFromPark, markHere, go, openTemple, closeSheet, heading, ask, aiError, speak, stopVoice, refreshVoice,
+    pos: () => pos, nearest, xy, ptFrom, nearPts, lookAt, fmtNear, windName, pointEl, paintDst, currentTemple, farFromPark, markHere, go, openTemple, closeSheet, heading, ask, aiError, speak, stopVoice, refreshVoice,
     map: {}, cam: {},
     boot() {
       const hot = window.claude && window.claude.hot;

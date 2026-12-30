@@ -225,11 +225,11 @@ o=vec4(mix(c,u_fog,smoothstep(u_fx.x,u_fx.y,v_w)),al);}`;
     function survey() {
       wood = new Uint8Array(GW * GH); near = new Uint8Array(GW * GH).fill(255);
       LY.forest.forEach(f => rows(f, i => { wood[i] = 1; })); LY.water.forEach(f => rows(f, i => { near[i] = 0; }));
-      const roads = [[LY.ra, 6], [LY.rb, 4.5], [LY.rc, 3.5], [LY.wall, 3]].concat(Object.keys(LY.routes).map(k => [LY.routes[k], 6]));
-      roads.forEach((r, ri) => r[0].forEach(f => { const p = f.p; for (let i = 0; i + 3 < p.length; i += 2) {
+      const roads = [[LY.ra, 6, 1, 1], [LY.rb, 4.5, 1, 1], [LY.rc, 3.5, 0, 1], [LY.wall, 3, 0, 1], [LY.wline, 5, 0, 1]].concat(Object.keys(LY.routes).map(k => [LY.routes[k], 6, 1, 0]));   /* линии, полуширина, сажать ли гуще рядом, держать ли от них деревья */
+      roads.forEach(r => r[0].forEach(f => { const p = f.p; for (let i = 0; i + 3 < p.length; i += 2) {
         const x0 = p[i], y0 = p[i + 1], x1 = p[i + 2], y1 = p[i + 3], l = Math.hypot(x1 - x0, y1 - y0);
-        if (ri < 2 || ri > 3) for (let s = 0; s <= l; s += 14) { const gx = Math.floor((x0 + (x1 - x0) * s / (l || 1) - BOUNDS[0]) / CELL), gy = Math.floor((y0 + (y1 - y0) * s / (l || 1) - BOUNDS[1]) / CELL); if (gx >= 0 && gy >= 0 && gx < GW && gy < GH) near[gy * GW + gx] = 0; }
-        if (ri < 4) { const n = segs.length; segs.push([x0, y0, x1, y1, r[1]]); for (let a = Math.floor((Math.min(x0, x1) - 14) / 64); a <= Math.floor((Math.max(x0, x1) + 14) / 64); a++) for (let b = Math.floor((Math.min(y0, y1) - 14) / 64); b <= Math.floor((Math.max(y0, y1) + 14) / 64); b++) { const k = a * 4096 + b; let c = segGrid.get(k); if (!c) segGrid.set(k, c = []); c.push(n); } }
+        if (r[2]) for (let s = 0; s <= l; s += 14) { const gx = Math.floor((x0 + (x1 - x0) * s / (l || 1) - BOUNDS[0]) / CELL), gy = Math.floor((y0 + (y1 - y0) * s / (l || 1) - BOUNDS[1]) / CELL); if (gx >= 0 && gy >= 0 && gx < GW && gy < GH) near[gy * GW + gx] = 0; }
+        if (r[3]) { const n = segs.length; segs.push([x0, y0, x1, y1, r[1]]); for (let a = Math.floor((Math.min(x0, x1) - 14) / 64); a <= Math.floor((Math.max(x0, x1) + 14) / 64); a++) for (let b = Math.floor((Math.min(y0, y1) - 14) / 64); b <= Math.floor((Math.max(y0, y1) + 14) / 64); b++) { const k = a * 4096 + b; let c = segGrid.get(k); if (!c) segGrid.set(k, c = []); c.push(n); } }
       } }));
       /* расстояние до ближайшей дороги или воды, в половинах клетки */
       const A = near, W1 = GW; for (let y = 0; y < GH; y++) for (let x = 0; x < W1; x++) { const i = y * W1 + x; let v = A[i]; if (!v) continue; if (x) v = Math.min(v, A[i - 1] + 2); if (y) { v = Math.min(v, A[i - W1] + 2); if (x) v = Math.min(v, A[i - W1 - 1] + 3); if (x < W1 - 1) v = Math.min(v, A[i - W1 + 1] + 3); } A[i] = v; }
@@ -337,7 +337,7 @@ o=vec4(mix(c,u_fog,smoothstep(u_fx.x,u_fx.y,v_w)),al);}`;
     }
     function hillLines(h) {
       const o = {}, b = [h.c[0] - h.r[0], h.c[1] - h.r[1], h.c[0] + h.r[0], h.c[1] + h.r[1]];
-      ['rb', 'rc', 'rd'].forEach(k => {
+      ['wline', 'rb', 'rc', 'rd'].forEach(k => {
         const L = []; LY[k].forEach(f => { if (f.b[2] < b[0] || f.b[0] > b[2] || f.b[3] < b[1] || f.b[1] > b[3]) return; const p = f.p, q = []; for (let i = 0; i + 3 < p.length; i += 2) { const n = Math.max(1, Math.ceil(Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) / 18)); for (let s = 0; s < n; s++) q.push(p[i] + (p[i + 2] - p[i]) * s / n, p[i + 1] + (p[i + 3] - p[i + 1]) * s / n); } q.push(p[p.length - 2], p[p.length - 1]); if (q.some((_, i) => !(i % 2) && hillAt(h, q[i], q[i + 1]) > 1)) L.push(q); });
         o[k] = L.length ? ribbon(L, false, (x, y) => hillAt(h, x, y) + 2.2) : null;
       });
@@ -367,18 +367,46 @@ o=vec4(mix(c,u_fog,smoothstep(u_fx.x,u_fx.y,v_w)),al);}`;
     /* во сколько раз растянуть холм по высоте: издали он выше настоящего, вблизи — не больше 150 пикс. над землёй */
     const steep = (n, z) => Math.min(lerp(2.6, 1, smooth(0.012, 0.12, z)), 150 / (z * HILLS[n].h));
     const lift = (id, z) => { const i = byId[id]; return i && i.hill >= 0 ? i.gz * steep(i.hill, z) : 0; };
+    /* верх кладки над точками (метры карты): [[главная часть, окружение], …], листва не в счёт. По нему метки деталей садятся на крыши, а не на землю под ними */
+    function heights(id, pts) {
+      const m = M[id], out = pts.map(() => [0, 0]); if (!m || m.card) return out;
+      const r = -(m.rot || 0) * RAD, cs = Math.cos(r), sn = Math.sin(r), Q = pts.map(p => { const x = p[0] - m.at[0], y = p[1] - m.at[1]; return [x * cs - y * sn, x * sn + y * cs]; });
+      ['core', 'site'].forEach((part, n) => {
+        const d = AG.models.build(id, part); if (!d) return; const P = d.p, I = d.i, K = d.c;
+        for (let t = 0; t < I.length; t += 3) {
+          const a = 3 * I[t], b = 3 * I[t + 1], e = 3 * I[t + 2]; if (K[a + 1] > K[a] + 6) continue;
+          const x0 = Math.min(P[a], P[b], P[e]), x1 = Math.max(P[a], P[b], P[e]), y0 = Math.min(P[a + 1], P[b + 1], P[e + 1]), y1 = Math.max(P[a + 1], P[b + 1], P[e + 1]), D = (P[b + 1] - P[e + 1]) * (P[a] - P[e]) + (P[e] - P[b]) * (P[a + 1] - P[e + 1]); if (Math.abs(D) < 1e-6) continue;
+          for (let j = 0; j < Q.length; j++) {
+            const x = Q[j][0], y = Q[j][1]; if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+            const u = ((P[b + 1] - P[e + 1]) * (x - P[e]) + (P[e] - P[b]) * (y - P[e + 1])) / D, v = ((P[e + 1] - P[a + 1]) * (x - P[e]) + (P[a] - P[e]) * (y - P[e + 1])) / D; if (u < -1e-3 || v < -1e-3 || u + v > 1.001) continue;
+            const z = u * P[a + 2] + v * P[b + 2] + (1 - u - v) * P[e + 2]; if (z > out[j][n]) out[j][n] = z;
+          }
+        }
+      });
+      return out;
+    }
+    /* как масштаб меняет модель: k — во сколько раз она крупнее своего размера, vz — вытянутость вверх, up — рост окружения; холм n под местом с k */
+    const wide = (i, z, sel) => (i.m.flat ? 1 : Math.max(MIN[i.tier] * lerp(0.58, 1, smooth(0.004, 0.026, z)) * (sel ? 1.12 : 1), i.size * z) / (i.size * z));
+    const tall = (z, k) => lerp(1.28, 1, smooth(0.5, 2, z)) + 0.3 * smooth(1.2, 4, k), grown = (i, k) => (i.m.site ? smooth(1.75, 1.15, k) : 0);
+    const swell = (n, i, k) => k * i.size * 0.5 / reff[n], sunk = (n, z, q) => steep(n, z) * (1 - 0.9 * smooth(1.6, 4, q));
+    /* на какой высоте рисовать точку (x, y) места id; q — её пара из heights, z — масштаб, к которому летит карта, без него — этот кадр */
+    function level(id, x, y, q, z) {
+      const i = byId[id], n = i ? i.hill : -1; if (!i) return 0; let k = i.k, vz = i.vz, up = i.up, e = smooth(0, 1, i.g), h = n < 0 ? 0 : hs[n], base = i.z;
+      if (z) { k = wide(i, z); vz = tall(z, k); up = grown(i, k); e = 1; if (n >= 0) { const s = swell(n, i, k); h = sunk(n, z, s); base = i.gz * h + smooth(2, 4.5, s) * i.size * k * 0.2; } else base = i.gz; }
+      const r = Math.max(i.m.solo && up > 0.5 ? 0 : q[0] * k, q[1] * up) * vz * e; return r > 0.05 ? base + r : n < 0 ? 0 : hillAt(HILLS[n], x, y) * h;
+    }
     function layout(v, o, dt) {
-      const far = lerp(0.58, 1, smooth(0.004, 0.026, v.z)), shown = []; let busy = false;
-      items.forEach(i => { i.stop = o.stops ? o.stops.indexOf(i.id) : -1; i.sel = o.sel === i.id; i.hi = !!(o.king && o.king.includes(i.id)); i.px = i.m.flat ? i.size * v.z : Math.max(MIN[i.tier] * far * (i.sel ? 1.12 : 1), i.size * v.z); i.k = i.px / (i.size * v.z); i.pr = i.sel ? 0 : i.hi ? 0.5 + i.tier * 0.01 : i.tier === 1 ? 1 + (i.stop < 0 ? 0.2 : 0) : i.stop >= 0 ? 1.4 + i.tier * 0.1 : i.tier; });
+      const shown = []; let busy = false;
+      items.forEach(i => { i.stop = o.stops ? o.stops.indexOf(i.id) : -1; i.sel = o.sel === i.id; i.hi = !!(o.king && o.king.includes(i.id)); i.k = wide(i, v.z, i.sel); i.px = i.k * i.size * v.z; i.pr = i.sel ? 0 : i.hi ? 0.5 + i.tier * 0.01 : i.tier === 1 ? 1 + (i.stop < 0 ? 0.2 : 0) : i.stop >= 0 ? 1.4 + i.tier * 0.1 : i.tier; });
       items.slice().sort((a, b) => a.pr - b.pr).forEach(i => {
         let ok = i.m.flat ? i.px >= (i.sel ? 20 : 52) : i.sel || i.hi || i.stop >= 0 || v.z >= FROM[i.tier] * (i.on ? 0.94 : 1) * (i.x > 2e4 ? 0 : 1);
         if (ok && !i.m.flat && !i.sel) for (const j of shown) if (!j.m.flat && Math.hypot(i.x - j.x, i.y - j.y) * v.z < (i.px + j.px) * 0.5 * (i.on ? 0.78 : 0.86)) { ok = false; break; }
         i.on = ok; if (ok) shown.push(i);
       });
-      HILLS.forEach((h, n) => { const i = byId[h.id], q = i.k * i.size * 0.5 / reff[n]; hs[n] = steep(n, v.z) * (1 - 0.9 * smooth(1.6, 4, q)); i.mound = smooth(2, 4.5, q) * i.size * i.k * 0.2; });
+      HILLS.forEach((h, n) => { const i = byId[h.id], q = swell(n, i, i.k); hs[n] = sunk(n, v.z, q); i.mound = smooth(2, 4.5, q) * i.size * i.k * 0.2; });
       items.forEach(i => {
         const to = i.on && i.core ? 1 : 0; if (i.g !== to) { if (calm.matches) i.g = to; else { i.g = cl(i.g + (to ? 1 : -1) * dt / 260, 0, 1); if (i.g !== to) busy = true; } }
-        i.z = i.gz * (i.hill < 0 ? 0 : hs[i.hill]) + (i.mound || 0) * smooth(0, 1, i.g); i.vz = lerp(1.28, 1, smooth(0.5, 2, v.z)) + 0.3 * smooth(1.2, 4, i.k); i.up = i.m.site ? smooth(1.75, 1.15, i.k) : 0;
+        i.z = i.gz * (i.hill < 0 ? 0 : hs[i.hill]) + (i.mound || 0) * smooth(0, 1, i.g); i.vz = tall(v.z, i.k); i.up = grown(i, i.k);
       });
       return busy;
     }
@@ -401,7 +429,7 @@ o=vec4(mix(c,u_fog,smoothstep(u_fx.x,u_fx.y,v_w)),al);}`;
     function each(c, view, f) {
       items.forEach(i => {
         if (i.g <= 0.01 || !i.core) return; const spots = i.m.also ? [i.m.at].concat(i.m.also) : [i.m.at], solo = i.m.solo && i.site && i.up > 0.5;
-        spots.forEach(a => { if (!solo && view(a[0], a[1], i.size * i.k * 0.8 + i.m.h * i.k)) f(i.core, place(i, a, c, 'core'), i); if (i.site && i.up > 0.02 && (!i.m.solo || solo) && view(a[0], a[1], i.size * 5)) f(i.site, place(i, a, c, 'site'), i); });
+        spots.forEach(a => { if (!solo && view(a[0], a[1], i.size * i.k * 0.8 + i.m.h * i.k)) f(i.core, place(i, a, c, 'core'), i); if (i.site && i.up > 0.02 && (!i.m.solo || solo) && (i.m.reach ? Math.hypot(a[0] - c.x, a[1] - c.y) < i.m.reach + c.d * 3 : view(a[0], a[1], i.size * 5))) f(i.site, place(i, a, c, 'site'), i); });
       });
     }
     function shadows(c, S) {
@@ -444,7 +472,7 @@ o=vec4(mix(c,u_fog,smoothstep(u_fx.x,u_fx.y,v_w)),al);}`;
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.enable(gl.CULL_FACE);
       const sun = { u_L: SUN, u_sun: p.sun, u_sky: p.sky, u_low: p.low, u_glow: [0, 0, 0], u_mul: p.mul, u_nb: S.t * 1.7, u_h: 0 }; use(G.mesh, all); set(G.mesh, sun);
       const seen = (x, y, r) => { const e = project(c, x, y, 0); return !!e && e[0] > -r * e[2] && e[0] < W + r * e[2] && e[1] > -r * e[2] && e[1] < H + r * e[2] * 1.3; }, flat = [-c.x, -c.y, 0, 0];
-      HILLS.forEach((hl, n) => { if (!seen(hl.c[0], hl.c[1], Math.max(hl.r[0], hl.r[1]))) return; use(G.mesh, { u_mul: p.wood.map((x, k) => (x + p.wood2[k]) / 2), u_o: flat, u_k: [1, 0, 1, hs[n]] }); draw1(G.hills[n]); if (z > 0.05) { const L = G.hillLines[n]; gl.disable(gl.CULL_FACE); if (z >= 0.07) line(L.rc, p.rc, wc, null, 1, hs[n]); line(L.rb, p.rb, wb, null, 1, hs[n]); if (z >= 0.2) line(L.rd, p.foot, cl(2.2 * z, 1, 2.6), [5, 4], 1, hs[n]); gl.enable(gl.CULL_FACE); } });
+      HILLS.forEach((hl, n) => { if (!seen(hl.c[0], hl.c[1], Math.max(hl.r[0], hl.r[1]))) return; use(G.mesh, { u_mul: p.wood.map((x, k) => (x + p.wood2[k]) / 2), u_o: flat, u_k: [1, 0, 1, hs[n]] }); draw1(G.hills[n]); if (z > 0.05) { const L = G.hillLines[n]; gl.disable(gl.CULL_FACE); line(L.wline, p.water, cl(9 * z, 1.2, 9), null, 1, hs[n]); if (z >= 0.07) line(L.rc, p.rc, wc, null, 1, hs[n]); line(L.rb, p.rb, wb, null, 1, hs[n]); if (z >= 0.2) line(L.rd, p.foot, cl(2.2 * z, 1, 2.6), [5, 4], 1, hs[n]); gl.enable(gl.CULL_FACE); } });
       use(G.mesh, { u_mul: p.mul, u_o: flat }); if (wallUp(c) > 0) { set(G.mesh, { u_k: [1, 0, 1, wallUp(c)] }); draw1(G.walls); } if (G.bld && bldUp(c) > 0) { set(G.mesh, { u_k: [1, 0, 1, bldUp(c)] }); draw1(G.bld); }
       items.forEach(i => { if (i.mound > 0.5 && i.g > 0.02) { set(G.mesh, { u_mul: p.wood2, u_o: [i.x - c.x, i.y - c.y, 0, 0], u_k: [1, 0, i.size * i.k * 0.86 * smooth(0, 1, i.g), i.mound * smooth(0, 1, i.g)] }); draw1(G.dome); } });
       if (high) { gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); ring(); gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); }
@@ -487,7 +515,7 @@ o=vec4(mix(c,u_fog,smoothstep(u_fx.x,u_fx.y,v_w)),al);}`;
       const x = out.getContext('2d'); x.clearRect(0, 0, w, h); x.drawImage(cv, 0, cv.height - h, w, h, 0, 0, w, h); return true;
     }
 
-    const api = { items, byId, draw, portrait, lift, get lost() { return lost; }, get cam() { return C; }, onRestore: null, light() { if (SH === 1024) return; SH = 1024; STEP = 20; crop.lb = -1; if (G) shadowMap(); }, stats: () => ({ trees: G ? G.inst.map(t => t.count) : [], shown: items.filter(i => i.on).map(i => i.id), ready: !!(G && G.ready), lb: crop.lb }) };
+    const api = { items, byId, draw, portrait, lift, heights, level, get lost() { return lost; }, get cam() { return C; }, onRestore: null, light() { if (SH === 1024) return; SH = 1024; STEP = 20; crop.lb = -1; if (G) shadowMap(); }, stats: () => ({ trees: G ? G.inst.map(t => t.count) : [], shown: items.filter(i => i.on).map(i => i.id), ready: !!(G && G.ready), lb: crop.lb }) };
     cv.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; });
     cv.addEventListener('webglcontextrestored', () => { lost = false; G = null; claims.clear(); segGrid.clear(); segs.length = 0; if (api.onRestore) api.onRestore(); });
     return api;

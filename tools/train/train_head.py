@@ -35,5 +35,5 @@ if "--save" in sys.argv:
     W = clf.coef_.astype(np.float32); b = clf.intercept_.astype(np.float32)
     head = {"model": onnx_name, "dim": int(W.shape[1]), "classes": classes, "W": base64.b64encode(W.tobytes()).decode(), "b": [round(float(v), 5) for v in b],
             "cv": {"n": int(n), "top1": round(100 * t1 / n, 1), "top3": round(100 * t3 / n, 1), "withPlace": round(100 * g1 / n, 1)}}
-    json.dump(head, open("../../model/head.json", "w"), separators=(",", ":"))
+    from reliefs import save_temples; save_temples(head)
     print("head.json", len(json.dumps(head)) // 1024, "KB")

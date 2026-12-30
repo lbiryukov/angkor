@@ -10,12 +10,12 @@
   const BOUNDS = MAPD.bounds || [-12000, -14000, 14000, 20000];
   const WIDE = [-12000, -21000, 76500, 41000];                /* 3D шире плана: Бенг Меалеа, Кулен и Кох Кер стоят на условной земле */
   const CORE = [X(103.823), Y(13.400), X(103.960), Y(13.474)];
-  const TILT = 52, ROT = -18;
+  const TILT = 52, ROT = -18, ZMAX = 16;                     /* ZMAX — на экран телефона помещается 25 метров */
   const view = { cx: 0, cy: 0, z: 0.03, rot: ROT, tilt: TILT };
   const cl = (v, a, b) => Math.max(a, Math.min(b, v));
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   let W = 0, H = 0, dpr = 1, raf = 0, inited = false, fitted = false, pal = null, forestPat = null, scene = null, layer = store.get('layer', '3d'), anim = null, lift = 108;   /* lift — сколько места снизу занимает карточка */
-  const is3 = () => layer === '3d' && !!scene;
+  const is3 = () => layer === '3d' && !!scene, held = () => state.sel || state.pt;   /* held — внизу открыта карточка места или детали */
 
   /* ---------- данные ---------- */
   function dec(a) {
@@ -28,9 +28,9 @@
   }
   const LY = {};
   function load() {
-    const src = MAPD.layers || {};
-    ['wline', 'ra', 'rb', 'rc', 'rd', 'wall', 'bld'].forEach(k => { LY[k] = (src[k] || []).map(dec); });
-    ['forest', 'water'].forEach(k => { LY[k] = (src[k] || []).map(rings => { const rs = rings.map(dec); return { rings: rs, b: rs[0].b }; }); });
+    const src = MAPD.layers || {}, far = MAPD.far || {}, all = k => (src[k] || []).concat(far[k] || []);   /* far — дороги и вода у дальних мест за краем плана */
+    ['wline', 'ra', 'rb', 'rc', 'rd', 'wall', 'bld'].forEach(k => { LY[k] = all(k).map(dec); });
+    ['forest', 'water'].forEach(k => { LY[k] = all(k).map(rings => { const rs = rings.map(dec); return { rings: rs, b: rs[0].b }; }); });
     LY.routes = {};
     Object.keys(MAPD.routes || {}).forEach(id => { LY.routes[id] = MAPD.routes[id].filter(l => l.p).map(l => { const d = dec(l.p); return { from: l.a, to: l.b, walk: l.walk, p: d.p, b: d.b }; }); });
   }
@@ -65,19 +65,19 @@
   const ground = (px, py, v, z) => { v = v || view; return is3() ? GL.unproject(camOf(v), px, py, 4, z) : [v.cx + (px - W / 2) / v.z, v.cy - (py - H / 2) / v.z]; };
   function clamp(v) {
     v = v || view; const b = is3() ? WIDE : BOUNDS, zmin = Math.min(W / (b[2] - b[0]), H / (b[3] - b[1])) * (is3() ? 0.84 : 0.8);
-    v.z = cl(v.z, zmin, is3() ? 7 : 5); v.cx = cl(v.cx, b[0], b[2]); v.cy = cl(v.cy, b[1], b[3]);
+    v.z = cl(v.z, zmin, ZMAX); v.cx = cl(v.cx, b[0], b[2]); v.cy = cl(v.cy, b[1], b[3]);
     v.tilt = cl(v.tilt, 0, 66); v.rot = ((v.rot + 180) % 360 + 360) % 360 - 180; return v;
   }
   /* свободное от кнопок и карточки поле экрана */
-  const free = () => ({ x0: 26, x1: W - 26, y0: 92, y1: H - (state.sel ? lift + 10 : 44) });
+  const free = () => ({ x0: 26, x1: W - 26, y0: 92, y1: H - (held() ? lift + 10 : 44) });
   /* вид, в котором прямоугольник b целиком помещается в свободное поле */
-  function frameBox(b, pad, o) {
+  function frameBox(b, pad, o, hill) {                /* hill — место на холме: рамка берётся на высоте его вершины */
     const v = Object.assign({}, view, o); v.cx = (b[0] + b[2]) / 2; v.cy = (b[1] + b[3]) / 2; v.z = Math.min(W / (b[2] - b[0]), H / (b[3] - b[1])) / pad;
     if (!is3()) return clamp(v);
     const f = free(), w = (f.x1 - f.x0) / pad * 1.12, hh = (f.y1 - f.y0) / pad * 1.12;
     for (let k = 0; k < 7; k++) {
-      const c = camOf(v), q = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(p => GL.project(c, p[0], p[1], 0) || [W / 2, H * 2]), x0 = Math.min(...q.map(p => p[0])), x1 = Math.max(...q.map(p => p[0])), y0 = Math.min(...q.map(p => p[1])), y1 = Math.max(...q.map(p => p[1]));
-      v.z *= Math.min(w / (x1 - x0), hh / (y1 - y0)); aim(v, ...ground((x0 + x1) / 2, (y0 + y1) / 2, v), W / 2, (f.y0 + f.y1) / 2);
+      const up = hill ? scene.lift(hill, v.z) : 0, c = camOf(v), q = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(p => GL.project(c, p[0], p[1], up) || [W / 2, H * 2]), x0 = Math.min(...q.map(p => p[0])), x1 = Math.max(...q.map(p => p[0])), y0 = Math.min(...q.map(p => p[1])), y1 = Math.max(...q.map(p => p[1]));
+      v.z *= Math.min(w / (x1 - x0), hh / (y1 - y0)); aim(v, ...ground((x0 + x1) / 2, (y0 + y1) / 2, v, up), W / 2, (f.y0 + f.y1) / 2, up);
     }
     return clamp(v);
   }
@@ -151,9 +151,10 @@
     if (!pal) palette();
     clamp();
     if (is3()) draw3(); else drawPlan();
-    const z = view.z, step = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].find(s => s * z >= 46) || 20000;
+    const z = view.z, step = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].find(s => s * z >= 46) || 20000;
     $('#scale-bar').style.width = Math.round(step * z) + 'px';
     $('#scale-t').textContent = step < 1000 ? step + ' м' : (step / 1000) + ' км';
+    paintChip();
     $('#needle').style.transform = is3() ? 'rotateX(' + (view.tilt * 0.75).toFixed(1) + 'deg) rotateZ(' + (-view.rot).toFixed(1) + 'deg)' : '';
   }
   function drawPlan() {
@@ -187,6 +188,7 @@
     drawMarks();
     drawMe();
   }
+  const flatAt = (x, y) => [sx(x), sy(y), view.z];
 
   /* ---------- маршрут ---------- */
   let routeId = store.get('mapRoute', null);
@@ -222,7 +224,7 @@
     }
   }
   function setRoute(id, doFit) {
-    routeId = id || ''; store.set('mapRoute', routeId);
+    routeId = id || ''; store.set('mapRoute', routeId); state.pt = state.det = null; if (!state.sel) select(null);
     const ri = AG.D.routes.findIndex(r => r.id === routeId); if (ri >= 0) store.set('route', ri);
     paintRouteBar(); if (state.sel) select(state.sel);
     if (doFit) { const b = routeBox(); if (b && W) { fitted = true; fit(b, 1.16); } else fitted = false; }
@@ -235,16 +237,17 @@
   const clash = (list, a) => list.some(b => !(a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3]));
   const spacing = v => { if ('letterSpacing' in ctx) ctx.letterSpacing = v; };
   const FONT = '"Golos Text", system-ui, sans-serif';
-  function badge(x, y, r, txt, color) {
-    ctx.font = '600 11.5px ' + FONT; spacing('0px'); const w = Math.max(2 * r, ctx.measureText(txt).width + 12);
+  function badge(x, y, r, txt, color, o) {                    /* o — метка детали: { ink, line, dash, px } вместо сплошного кружка */
+    ctx.font = '600 ' + (o && o.px || 11.5) + 'px ' + FONT; spacing('0px'); const w = Math.max(2 * r, ctx.measureText(txt).width + 12);
     ctx.beginPath(); if (w <= 2 * r + 0.5) ctx.arc(x, y, r, 0, 7); else { ctx.moveTo(x - w / 2 + r, y - r); ctx.arcTo(x + w / 2, y - r, x + w / 2, y + r, r); ctx.arcTo(x + w / 2, y + r, x - w / 2, y + r, r); ctx.arcTo(x - w / 2, y + r, x - w / 2, y - r, r); ctx.arcTo(x - w / 2, y - r, x + w / 2, y - r, r); ctx.closePath(); }
-    ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = pal.surface; ctx.stroke();
-    ctx.fillStyle = pal.accentInk; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y + 0.5); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    if (o && o.line) { ctx.lineWidth = 5; ctx.strokeStyle = pal.halo; ctx.stroke(); }
+    ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = o && o.line || pal.surface; if (o && o.dash) ctx.setLineDash([3.2, 2.6]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = o && o.ink || pal.accentInk; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y + 0.5); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     return [x - w / 2, y - r, x + w / 2, y + r];
   }
   function drawMarks() {
     const z = view.z, placed = [], stops = routeStops(), king = state.king;
-    shown = [];
+    shown = []; const pins = layPins(flatAt, placed);
     const list = marks.map(m => {
       const t = m.t, si = stops.indexOf(t.id), sel = state.sel === t.id, hi = king && king.temples.includes(t.id);
       const on = sel || si >= 0 || hi || z >= (TIER_Z[t.tier || 3] || 0);
@@ -288,7 +291,7 @@
         break;
       }
     });
-    ctx.globalAlpha = 1; drawGeo(placed, g => [sx(g.x), sy(g.y)]);
+    ctx.globalAlpha = 1; drawGeo(placed, g => [sx(g.x), sy(g.y)]); drawPins(pins, placed);
   }
   function halo(txt, x, y, color, back) { ctx.lineJoin = 'round'; ctx.textAlign = 'left'; ctx.lineWidth = 3.6; ctx.strokeStyle = back; ctx.strokeText(txt, x, y); ctx.fillStyle = color; ctx.fillText(txt, x, y); }
   function drawGeo(placed, at) {
@@ -326,8 +329,9 @@
   function overlay() {
     screen(); ctx.clearRect(0, 0, W, H); shown = [];
     /* места, занятые кнопками, маршрутами и масштабом, подписям не достаются */
-    const c = scene.cam, at = (x, y, z) => GL.project(c, x, y, z || 0), up = state.sel ? lift : 12, tall = $('#z-me').hidden ? 240 : 290, placed = [[0, 0, W, 48], [W - 56, H - up - tall, W, H - up], [0, H - up - 40, 250, H]], bodies = [], loose = [], king = state.king;
-    [$('#routeinfo'), $('#kingchip')].filter(e => !e.hidden).forEach(e => { const x = 12 + e.offsetLeft, y = 50 + e.offsetTop; placed.push([x - 6, y - 4, x + e.offsetWidth + 6, y + e.offsetHeight + 4]); });
+    const c = scene.cam, at = (x, y, z) => GL.project(c, x, y, z || 0), up = held() ? lift : 12, tall = $('#z-me').hidden ? 240 : 290, placed = [[0, 0, W, 48], [W - 56, H - up - tall, W, H - up], [0, H - up - 40, 250, H]], bodies = [], loose = [], king = state.king;
+    [$('#routeinfo'), $('#ptchip'), $('#kingchip')].filter(e => !e.hidden).forEach(e => { const x = 12 + e.offsetLeft, y = 50 + e.offsetTop; placed.push([x - 6, y - 4, x + e.offsetWidth + 6, y + e.offsetHeight + 4]); });
+    const pins = layPins((x, y, d, q) => at(x, y, d && q ? scene.level(d.id, x, y, q) : 0), placed);
     const list = scene.items.filter(i => i.on || i.stop >= 0).map(i => {
       const b = at(i.x, i.y, i.z), on = i.on && i.g > 0.4; if (!b || b[0] < -120 || b[0] > W + 120 || b[1] < -60 || b[1] > H + 160) return null;
       const o = { i, t: i.t, on, x: b[0], y: b[1], r: 0, low: b[1] + 5, top: b[1] - 6 };
@@ -367,7 +371,150 @@
       const box = badge(l.x + spot[0], l.y + spot[1], 10, txt, s.every(v => AG.visited[stops[v - 1]]) ? pal.ok : pal.accent); placed.push(box); shown.push(s.length === 1 ? { id: stops[s[0] - 1], hit: inBox(box, 8) } : { ids: s.map(v => stops[v - 1]), hit: inBox(box, 8) });
     });
     list.filter(o => !mine(o)).forEach(name); spacing('0px'); drawGeo(placed, g => at(g.x, g.y));
-    drawMe();
+    drawPins(pins, placed); drawMe();
+  }
+
+  /* ---------- детали храма: пункты «Что смотреть» ----------
+     Видны, когда место занимает почти весь экран, а если ты рядом по геопозиции или отметке — и при меньшем увеличении.
+     Номера те же, что в карточке. Барельефы — линии по ходу обхода, пунктирный кружок — место примерное. */
+  const DET = new Map(), med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+  function middle(g) {                               /* середина ломаной по длине */
+    let L = 0; for (let i = 2; i < g.length; i += 2) L += Math.hypot(g[i] - g[i - 2], g[i + 1] - g[i - 1]); let t = L / 2;
+    for (let i = 2; i < g.length; i += 2) { const l = Math.hypot(g[i] - g[i - 2], g[i + 1] - g[i - 1]); if (t <= l && l) return { m: [g[i - 2] + (g[i] - g[i - 2]) * t / l, g[i - 1] + (g[i + 1] - g[i - 1]) * t / l], L }; t -= l; }
+    return { m: [g[0], g[1]], L: 0 };
+  }
+  /* детали места: середины частей, область вокруг них и поперечник, по которому решаем, что место заняло экран */
+  function det(id) {
+    if (DET.has(id)) return DET.get(id); const t = byId[id], m = AG.models && AG.models.M[id], list = [], b = [1e9, 1e9, -1e9, -1e9];
+    (t.pts || []).forEach((p, n) => {
+      if (!p.s) return;
+      const parts = p.s.map(q => { for (let i = 0; i < q.g.length; i += 2) { b[0] = Math.min(b[0], q.g[i]); b[2] = Math.max(b[2], q.g[i]); b[1] = Math.min(b[1], q.g[i + 1]); b[3] = Math.max(b[3], q.g[i + 1]); } return Object.assign({ q, h: [0, 0] }, middle(q.g)); });
+      list.push({ n, p, parts });
+    });
+    const at = m && m.at ? m.at : [X(t.lon), Y(t.lat)], body = m && !m.flat && !t.geo ? m.size : 0; let mid = at, size = Math.max(40, body), all = 0;
+    if (list.length) {
+      const c = [0, 1].map(k => med(list.map(o => o.parts[0].m[k]))), far = list.map(o => Math.hypot(o.parts[0].m[0] - c[0], o.parts[0].m[1] - c[1])).sort((x, y) => x - y), span = Math.max(b[2] - b[0], b[3] - b[1]), most = 2 * far[Math.floor((list.length - 1) * 0.65)], core = t.geo ? span : Math.min(250, most); if (most > 600) all = span;
+      if (core > size) { size = core; mid = t.geo ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : c; }
+    }
+    const r = body / 2, pad = Math.max(14, size * 0.18), box = [Math.min(b[0], at[0] - r) - pad, Math.min(b[1], at[1] - r) - pad, Math.max(b[2], at[0] + r) + pad, Math.max(b[3], at[1] + r) + pad], d = { id, t, list, size, mid, box, all, roofs: false };   /* all — размах места, разбросанного на километры: по просьбе показываем его целиком */
+    DET.set(id, d); return d;
+  }
+  /* высоты крыш под метками; модель для этого собирается один раз, поэтому только перед первым показом */
+  function roofs(d) {
+    if (d.roofs || !is3()) return; d.roofs = true; const P = [], own = [];
+    d.list.forEach(o => o.parts.forEach(q => { const g = q.q.g, n = P.length; if (g.length === 2) P.push(q.m); else for (let i = 2; i < g.length; i += 2) { const k = Math.max(1, Math.ceil(Math.hypot(g[i] - g[i - 2], g[i + 1] - g[i - 1]) / 6)); for (let j = i > 2 ? 1 : 0; j <= k; j++) P.push([g[i - 2] + (g[i] - g[i - 2]) * j / k, g[i - 1] + (g[i + 1] - g[i - 1]) * j / k]); } own.push([q, n, P.length]); }));
+    const Z = scene.heights(d.id, P); own.forEach(w => { const z = Z.slice(w[1], w[2]); w[0].h = [med(z.map(v => v[0])), med(z.map(v => v[1]))]; w[0].way = P.slice(w[1], w[2]); });
+  }
+  const side = () => Math.min(W, H);
+  /* места, у которых я стою: внутри или не дальше 60 м от детали */
+  let atPos = null, atIds = new Set();
+  function hereIds() {
+    const p = AG.pos(); if (p === atPos) return atIds; atPos = p; const c = p && AG.currentTemple();
+    return (atIds = new Set(!p || AG.farFromPark() ? [] : (p.src === 'gps' ? AG.nearPts(p, 60).map(q => q.id) : []).concat(c ? [c.id] : [])));
+  }
+  const need = (d, near) => side() * 0.6 / d.size * (near ? 0.36 : d.t.geo ? 0.45 : 1), wideZ = d => side() * 0.27 / d.all;
+  /* чьи детали показывать: самое тесное место, которое заняло экран; у города и водоёмов — только если их попросили */
+  function live() {
+    const f = free(), y = (f.y0 + f.y1) / 2, low = ground(W / 2, y), near = hereIds(), want = state.pt ? state.pt.id : state.det; let best = null;
+    T.forEach(t => {
+      const d = det(t.id), mine = want === t.id, up = is3() ? scene.lift(t.id, view.z) : 0, c = up ? ground(W / 2, y, null, up) : low; if (!d.list.length || (t.geo && !mine) || c[0] < d.box[0] || c[0] > d.box[2] || c[1] < d.box[1] || c[1] > d.box[3]) return;
+      const z = mine && d.all ? wideZ(d) : need(d, near.has(t.id)), a = smooth(z * 0.92, z * 1.06, view.z); if (a <= 0) return;
+      const rank = (mine ? -1e6 : 0) + d.size; if (!best || rank < best.rank) best = { d, a, rank };
+    });
+    return best;
+  }
+  const smooth = (a, b, v) => { const t = cl((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const nums = s => (s.length === 1 ? String(s[0]) : s[s.length - 1] - s[0] === s.length - 1 && s.length > 2 ? s[0] + '–' + s[s.length - 1] : s.length < 4 ? s.join('·') : s[0] + '…' + s[s.length - 1]);
+  const wide = txt => Math.max(10.5, 5.5 + 3.5 * txt.length);
+  /* раскладка: at(x, y, d, высоты) → точка экрана. Места меток сразу занимаем, чтобы на них не легли названия храмов */
+  function layPins(at, placed) {
+    const L = live(), sel = state.pt, out = { a: L ? L.a : 0, d: L && L.d, pins: [], dots: [], ways: [], sel: null }; if (!L && !sel) return out;
+    const put = (d, o, q) => { const s = at(q.m[0], q.m[1], d, q.h); return s && s[0] > -60 && s[0] < W + 60 && s[1] > -40 && s[1] < H + 40 ? s : null; };
+    const way = (d, q, on) => { if (!q.L) return; const w = q.way || [...Array(q.q.g.length / 2)].map((_, i) => [q.q.g[2 * i], q.q.g[2 * i + 1]]), p = w.map(v => at(v[0], v[1], d, q.h)); if (p.every(Boolean)) out.ways.push({ p, on, a: q.q.a }); };
+    if (sel) {
+      const d = det(sel.id), o = d.list.find(v => v.n === sel.n); roofs(d);
+      if (o) { out.sel = { d, o, at: o.parts.map(q => put(d, o, q)) }; o.parts.forEach(q => way(d, q, true)); out.sel.at.forEach((s, i) => { if (!s) return; const r = i ? 9 : 14, l = reach(o.parts[i].q, s); placed.push([s[0] - r, s[1] - r, s[0] + r, s[1] + r]); if (l) placed.push([Math.min(l[0][0], l[1][0]) - 4, Math.min(l[0][1], l[1][1]) - 4, Math.max(l[0][0], l[1][0]) + 4, Math.max(l[0][1], l[1][1]) + 4]); }); }
+    }
+    if (!L) return out;
+    roofs(L.d); const small = [];
+    L.d.list.forEach(o => {
+      if (sel && sel.id === L.d.id && sel.n === o.n) return;
+      o.parts.forEach((q, i) => { way(L.d, q, false); const s = put(L.d, o, q); if (!s) return; if (i) small.push({ n: o.n, x: s[0], y: s[1], a: q.q.a }); else out.pins.push({ ns: [o.n], x: s[0], y: s[1], a: q.q.a, o }); });
+    });
+    /* метки, которым тесно, слипаются в «8–11»; нажатие приближает к ним */
+    const P = out.pins; const w = p => wide(nums(p.ns.map(n => n + 1)));
+    for (let k = 0; k < P.length; k++) for (let j = k + 1; j < P.length; j++) {
+      const a = P[k], b = P[j]; if (Math.abs(a.x - b.x) > w(a) + w(b) - 1 || Math.abs(a.y - b.y) > 20) continue;
+      const n = a.ns.length, m = b.ns.length; P[k] = { ns: a.ns.concat(b.ns).sort((x, y) => x - y), x: (a.x * n + b.x * m) / (n + m), y: (a.y * n + b.y * m) / (n + m), a: a.a && b.a }; P.splice(j, 1); k = -1; break;
+    }
+    P.forEach(p => { p.txt = nums(p.ns.map(n => n + 1)); p.w = wide(p.txt); placed.push([p.x - p.w - 1, p.y - 11.5, p.x + p.w + 1, p.y + 11.5]); });
+    /* остальные части того же пункта — мельче, если рядом свободно */
+    small.forEach(p => { const b = [p.x - 8, p.y - 8, p.x + 8, p.y + 8]; if (clash(placed, b)) return; placed.push(b); out.dots.push(p); });
+    return out;
+  }
+  const wraps = new Map();
+  function wrap(txt) {                               /* название в одну-две строки */
+    let r = wraps.get(txt); if (r) return r; const L = ['']; txt.split(' ').forEach(v => { const k = L.length - 1, s = L[k] ? L[k] + ' ' + v : v; if (L[k] && ctx.measureText(s).width > 124) L.push(v); else L[k] = s; });
+    if (L.length > 2) { L.length = 2; L[1] += '…'; } r = { L, w: Math.max(...L.map(s => ctx.measureText(s).width)) }; wraps.set(txt, r); return r;
+  }
+  function drawWay(w) {
+    const p = w.p; ctx.lineJoin = ctx.lineCap = 'round'; const go = () => { ctx.beginPath(); p.forEach((s, i) => (i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]))); };
+    go(); ctx.lineWidth = w.on ? 9 : 7; ctx.strokeStyle = pal.halo; ctx.stroke(); go(); ctx.lineWidth = w.on ? 6 : 4; ctx.strokeStyle = pal.accent; if (w.a) ctx.setLineDash([7, 7]); ctx.stroke(); ctx.setLineDash([]);
+    /* стрелки: в какую сторону идти вдоль рельефа */
+    let run = 0, next = 16; ctx.lineWidth = 1.6; ctx.strokeStyle = pal.surface;
+    for (let i = 1; i < p.length; i++) {
+      const dx = p[i][0] - p[i - 1][0], dy = p[i][1] - p[i - 1][1], l = Math.hypot(dx, dy); if (l < 0.5) continue; const u = dx / l, v = dy / l, q = w.on ? 3 : 2.2;
+      while (next <= run + l) { const t = next - run, x = p[i - 1][0] + u * t, y = p[i - 1][1] + v * t; ctx.beginPath(); ctx.moveTo(x - u * q - v * q, y - v * q + u * q); ctx.lineTo(x + u * q * 0.5, y + v * q * 0.5); ctx.lineTo(x - u * q + v * q, y - v * q - u * q); ctx.stroke(); next += 26; } run += l;
+    }
+  }
+  /* название рядом с меткой: справа, слева, снизу или сверху, если там свободно */
+  function title(txt, x, y, r, placed) {
+    ctx.font = '500 11.5px ' + FONT; spacing('0px'); const k = wrap(txt), hh = k.L.length * 13, g = r + 5;
+    for (const p of [[x + g, y - hh / 2], [x - g - k.w, y - hh / 2], [x - k.w / 2, y + g - 1], [x - k.w / 2, y - g - hh + 1]]) {
+      const b = [p[0] - 3, p[1] - 1, p[0] + k.w + 3, p[1] + hh + 1]; if (b[0] < 4 || b[2] > W - 4 || clash(placed, b)) continue;
+      placed.push(b); k.L.forEach((s, i) => halo(s, p[0], p[1] + 10 + i * 13, pal.ink, pal.halo)); return b;
+    }
+    return null;
+  }
+  /* плашка с названием выбранной детали: там, где закроет меньше соседних меток; рисуется последней */
+  function plate(txt, x, y, r, placed) {
+    ctx.font = '600 12.5px ' + FONT; spacing('0px'); let w = ctx.measureText(txt).width, g = r + 6;
+    if (w > W - 90) { const c = txt.lastIndexOf(' ', Math.floor(txt.length * (W - 100) / w)); txt = txt.slice(0, c > 0 ? c : 24) + '…'; w = ctx.measureText(txt).width; }
+    const mid = cl(x - w / 2, 12, Math.max(12, W - 12 - w)), low = H - (held() ? lift : 12);
+    const best = [[mid, y + g + 3], [mid, y - g - 17], [x + g + 5, y - 6.5], [x - g - 5 - w, y - 6.5]].map((p, i) => { const b = [p[0] - 7, p[1] - 4, p[0] + w + 7, p[1] + 17]; return { p, b, c: placed.reduce((n, a) => n + (clash([a], b) ? 1 : 0), i * 0.1) + (b[0] < 4 || b[2] > W - 4 || b[1] < 52 || b[3] > low ? 50 : 0) }; }).sort((a, b) => a.c - b.c)[0];
+    placed.push(best.b); const b = best.b;
+    return () => { ctx.font = '600 12.5px ' + FONT; spacing('0px'); ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(b[0], b[1], b[2] - b[0], b[3] - b[1], 6); else ctx.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]); ctx.fillStyle = pal.accent; ctx.fill(); ctx.fillStyle = pal.accentInk; ctx.textAlign = 'left'; ctx.fillText(txt, best.p[0], best.p[1] + 10.5); };
+  }
+  function drawPins(P, placed) {
+    if (!P.d && !P.sel) return; const id = P.d && P.d.id, near = hereIds().has(id) && AG.pos().src === 'gps' ? new Map(AG.nearPts(AG.pos(), 5000, id).map((q, i) => [q.n, i])) : null;
+    const S = P.sel, first = S && S.at[0], tag = first ? plate(S.o.p.t, first[0], first[1], 13, placed) : null;
+    ctx.globalAlpha = P.a; P.ways.filter(w => !w.on).forEach(drawWay);
+    P.dots.forEach(p => { const b = badge(p.x, p.y, 7, String(p.n + 1), pal.surface, { ink: pal.accent, line: pal.accent, dash: p.a, px: 9 }); shown.push({ pt: [id, p.n], hit: inBox(b, 6) }); });
+    P.pins.forEach(p => { const b = badge(p.x, p.y, 10.5, p.txt, pal.surface, { ink: pal.accent, line: pal.accent, dash: p.a }), hit = (x, y) => { const d = Math.hypot(Math.max(0, Math.abs(x - p.x) - p.w + 10.5), y - p.y); return d < 24 ? d / 100 : 9; }; shown.push(p.ns.length > 1 ? { pts: [id, p.ns], hit, xy: [p.x, p.y] } : { pt: [id, p.ns[0]], hit, xy: [p.x, p.y] }); });
+    /* названия — одиночным меткам, начиная с ближних */
+    P.pins.filter(p => p.o && !p.o.p.o).sort((a, b) => (near ? near.get(a.ns[0]) - near.get(b.ns[0]) : a.ns[0] - b.ns[0])).forEach(p => { const b = title(p.o.p.t, p.x, p.y, 10.5, placed); if (b) shown.push({ pt: [id, p.ns[0]], hit: inBox(b, 2) }); });
+    ctx.globalAlpha = 1; if (!S) return;
+    P.ways.filter(w => w.on).forEach(drawWay);
+    S.at.forEach((s, i) => { if (s) look(S.o.parts[i].q, s); });
+    S.at.forEach((s, i) => { if (s && i) shown.push({ pt: [S.d.id, S.o.n], hit: inBox(badge(s[0], s[1], 8.5, String(S.o.n + 1), pal.accent, { px: 10 }), 6) }); });
+    if (!first) return; const b = badge(first[0], first[1], 13, String(S.o.n + 1), pal.accent, { px: 13 }); shown.push({ pt: [S.d.id, S.o.n], hit: inBox(b, 8) }); tag();
+  }
+  /* куда смотреть: от точки обзора — луч, к стене — стрелка с той стороны, где стоит зритель */
+  function ray(q) { const az = q.v != null ? q.v : q.f; if (az == null) return null; const a = (az - (is3() ? view.rot : 0)) * Math.PI / 180, fy = is3() ? Math.cos(view.tilt * Math.PI / 180) : 1; return (s, r, b) => [s[0] + Math.sin(a + (b || 0)) * r, s[1] - Math.cos(a + (b || 0)) * r * fy]; }
+  const reach = (q, s) => { const on = ray(q); return on && (q.v != null ? [s, on(s, 58)] : [on(s, 46), on(s, 20)]); };
+  function look(q, s) {
+    const on = ray(q); if (!on) return;
+    if (q.v != null) { ctx.beginPath(); ctx.moveTo(s[0], s[1]); for (let i = -6; i <= 6; i++) { const p = on(s, 58, i / 6 * 0.42); ctx.lineTo(p[0], p[1]); } ctx.closePath(); ctx.fillStyle = pal.accent; ctx.globalAlpha = 0.3; ctx.fill(); ctx.globalAlpha = 1; return; }
+    const [A, B] = reach(q, s), l = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, u = (B[0] - A[0]) / l, v = (B[1] - A[1]) / l; ctx.lineCap = ctx.lineJoin = 'round';
+    [[6, pal.halo], [3, pal.accent]].forEach(k => { ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.moveTo(B[0] - u * 7 - v * 6, B[1] - v * 7 + u * 6); ctx.lineTo(B[0], B[1]); ctx.lineTo(B[0] - u * 7 + v * 6, B[1] - v * 7 - u * 6); ctx.lineWidth = k[0]; ctx.strokeStyle = k[1]; ctx.stroke(); });
+  }
+  /* строка над картой: чьи метки видны, а рядом с деталью — какая ближе всех */
+  let chipKey = '', chipGo = null;
+  function paintChip() {
+    const e = $('#ptchip'), p = AG.pos(), n = p && p.src === 'gps' && !AG.farFromPark() ? AG.nearPts(p, Math.max(35, Math.min(60, p.acc || 0)))[0] : null, L = n ? null : live(), on = n && !(state.pt && state.pt.id === n.id && state.pt.n === n.n) ? n : null;
+    const key = on ? 'n' + n.id + n.n + AG.fmtNear(n.d, p.acc) : L && !state.pt ? 'd' + L.d.id : ''; if (key === chipKey) return; chipKey = key; e.hidden = !key; e.textContent = ''; if (!key) return;
+    if (on) { e.append('Рядом: ', h('b', { text: n.pt.t }), ' · ' + AG.fmtNear(n.d, p.acc).replace('рядом', 'в двух шагах')); chipGo = () => showPt(n.id, n.n); }
+    else { e.append(h('b', { text: label(L.d.t) }), ' · что смотреть: ' + L.d.list.length); chipGo = () => AG.openTemple(L.d.id, 0); }
   }
 
   /* ---------- выбор и подсветка ---------- */
@@ -378,9 +525,11 @@
     v.z = cl(W * (s.flat ? 0.8 : 0.46) / s.size, 0.05, 2.4); if (is3() && v.tilt < 20) v.tilt = TILT; if (!is3()) { v.z = Math.max(view.z, Math.min(1.2, W / (Math.max(t.r, 120) * 5))); v.cx = X(t.lon); v.cy = Y(t.lat); return v; }
     v.cx = s.x; v.cy = s.y; return aim(v, s.x, s.y, W / 2, (f.y0 + f.y1) / 2 + 14, scene.lift(id, v.z));
   }
+  /* открыть нижнюю карточку: fill наполняет её, высота поднимает кнопки карты */
+  function raise(card) { if (card.offsetHeight) { lift = card.offsetHeight + 13; $('#v-map').style.setProperty('--lift', lift + 'px'); } }
   function select(id, move) {
-    state.sel = id || null;
-    const card = $('#mapcard'); card.textContent = '';
+    state.sel = id || null; state.pt = null; if (id && id !== state.det) state.det = null;
+    const card = $('#mapcard'); card.textContent = ''; card.className = 'mapcard';
     $('#v-map').classList.toggle('lifted', !!id);
     card.hidden = !id;
     if (id) {
@@ -394,12 +543,56 @@
           h('button', { class: 'ic', type: 'button', 'aria-label': 'Закрыть', onclick: e => { e.stopPropagation(); select(null); } }, h('span', { text: '×' }))),
         h('div', { class: 'meta', text: AG.brief(t) }),
         h('div', { class: 'fx' }, [['≈ ' + AG.fmtDur(t.dur)], [AG.hoursText(t)], near ? [near] : null].filter(Boolean).map(x => h('span', { text: x[0] }))),
-        h('button', { class: 'btn primary', type: 'button', onclick: e => { e.stopPropagation(); AG.openTemple(id); } }, 'Описание'));
-      if (card.offsetHeight) { lift = card.offsetHeight + 13; $('#v-map').style.setProperty('--lift', lift + 'px'); }
-      card._open = () => AG.openTemple(id); card._step = d => go(si + d);
+        h('div', { class: 'go' }, det(id).list.length ? h('button', { class: 'btn', type: 'button', onclick: e => { e.stopPropagation(); showDetails(id); } }, 'Что смотреть · ' + det(id).list.length) : null,
+          h('button', { class: 'btn primary', type: 'button', onclick: e => { e.stopPropagation(); AG.openTemple(id); } }, 'Описание')));
+      raise(card); card._open = () => AG.openTemple(id); card._step = d => go(si + d);
       if (move !== false && is3() && W) reveal(id);
     }
     redraw();
+  }
+  /* ---------- карточка детали ---------- */
+  function pick(id, n, how) {                        /* how: 'stay' — карту не двигать, 'fly' — приблизить к детали */
+    const t = byId[id], d = det(id), k = d.list.findIndex(o => o.n === n), o = d.list[k]; if (!o) return;
+    if (o.p.o) return showOn(o.p.o);
+    const all = d.list.filter(q => !q.p.o), i = all.indexOf(o), go = j => { if (all[j]) pick(id, all[j].n); };
+    state.sel = null; state.pt = { id, n }; state.det = id;
+    const step = q => h('button', { class: 'ic', type: 'button', 'aria-label': q < 0 ? 'Предыдущая деталь' : 'Следующая деталь', disabled: !all[i + q], onclick: e => { e.stopPropagation(); go(i + q); } }, h('span', { text: q < 0 ? '‹' : '›' }));
+    const card = $('#mapcard'); card.textContent = ''; card.className = 'mapcard one'; card.hidden = false; $('#v-map').classList.add('lifted');
+    card.append(
+      h('h3', null, h('i', { text: n + 1 }), h('span', { text: o.p.t })),
+      h('div', { class: 'nav' }, step(-1), h('span', { text: (n + 1) + ' из ' + t.pts.length }), step(1), h('button', { class: 'ic', type: 'button', 'aria-label': 'Закрыть', onclick: e => { e.stopPropagation(); select(null); } }, h('span', { text: '×' }))),
+      h('div', { class: 'meta', text: label(t) + (o.p.w ? ' · ' + o.p.w : '') }), h('p', { text: o.p.d }), h('div', { class: 'fx', id: 'pt-fx' }),
+      h('button', { class: 'btn', type: 'button', onclick: e => { e.stopPropagation(); AG.openTemple(id, n); } }, 'Описание'));
+    paintFx(); raise(card); card._open = () => AG.openTemple(id, n); card._step = q => go(i + q);
+    if (W && how === 'fly') fly(ptView(id, o)); else if (W && how !== 'stay') { const s = ptAt(d, o, view), f = free(); if (!s || view.z < need(d, true)) fly(ptView(id, o)); else { const x = cl(s[0], f.x0 + 26, f.x1 - 50), y = cl(s[1], f.y0 + 22, f.y1 - 30); if (Math.abs(x - s[0]) > W || Math.abs(y - s[1]) > H) fly(ptView(id, o)); else if (Math.hypot(x - s[0], y - s[1]) > 4) fly(aim(Object.assign({}, view), o.parts[0].m[0], o.parts[0].m[1], x, y, zOf(d, o)), 420); } }
+    redraw();
+  }
+  const zOf = (d, o, z) => { roofs(d); return is3() ? scene.level(d.id, o.parts[0].m[0], o.parts[0].m[1], o.parts[0].h, z) : 0; };
+  const ptAt = (d, o, v) => { const m = o.parts[0].m; return is3() ? GL.project(camOf(v), m[0], m[1], zOf(d, o)) : [W / 2 + (m[0] - v.cx) * v.z, H / 2 - (m[1] - v.cy) * v.z]; };
+  /* вид на деталь: соседние метки не слипаются, барельеф виден целиком */
+  function ptView(id, o) {
+    const d = det(id), q = o.parts[0], v = Object.assign({}, view), f = free(), lo = need(d, false) * 1.12; if (is3()) v.tilt = Math.min(v.tilt < 20 ? TILT : v.tilt, 44);
+    const gap = d.list.filter(k => k !== o).map(k => Math.hypot(k.parts[0].m[0] - q.m[0], k.parts[0].m[1] - q.m[1])).sort((a, b) => a - b)[1] || 1e3, z = Math.max(lo, W / 95); v.z = cl(36 / Math.max(gap, 0.5), z, Math.min(z * 1.8, ZMAX * 0.85)); if (q.L) v.z = Math.max(Math.min(v.z, W * 0.72 / q.L), Math.min(lo, 1)); v.cx = q.m[0]; v.cy = q.m[1]; return aim(v, q.m[0], q.m[1], W / 2, (f.y0 + f.y1) / 2, zOf(d, o, v.z));
+  }
+  /* всё место целиком, с метками */
+  function detView(id) {
+    const d = det(id), v = Object.assign({}, view), f = free(); if (is3()) v.tilt = Math.min(v.tilt < 20 ? TILT : v.tilt, 44); if (d.t.geo || d.all) return frameBox(d.box, 1.15, { tilt: v.tilt }, id);
+    v.z = cl(side() * 0.86 / d.size, 0.05, ZMAX * 0.7); v.cx = d.mid[0]; v.cy = d.mid[1]; return aim(v, d.mid[0], d.mid[1], W / 2, (f.y0 + f.y1) / 2, is3() ? scene.lift(id, v.z) : 0);
+  }
+  /* под описанием: сколько до детали и куда повернуться; обновляется вместе с геопозицией */
+  function paintFx() {
+    const e = $('#pt-fx'); if (!e || !state.pt) return; const p = AG.pos(), pt = byId[state.pt.id].pts[state.pt.n], f = p && p.src === 'gps' ? AG.ptFrom(pt, p) : null, q = f ? f.q : pt.s[0], to = AG.lookAt(q), out = []; e.textContent = '';
+    if (f && f.d < 3000) out.push(AG.fmtNear(f.d, p.acc) + (f.d > 12 ? ' на ' + AG.windName(f.brg) : '')); if (to != null) out.push((q.v != null ? 'отсюда смотри на ' : 'смотри на ') + AG.windName(to)); if (q.a) out.push('место примерное');
+    e.append(...out.map(x => h('span', { text: x })));
+  }
+  function goMap(id) { const t = byId[id]; if (!inside(t, BOUNDS) && scene) setLayer('3d', true); fitted = true; AG.go('map'); }
+  function showPt(id, n) { const p = byId[id].pts[n]; if (p.o) return showOn(p.o); goMap(id); pick(id, n, 'fly'); }
+  function showDetails(id) { goMap(id); select(null); state.det = id; fly(detView(id)); }
+  /* касание слипшихся меток: приблизить, а если они в одной точке — открыть первую или следующую за открытой */
+  function openPts(id, ns) {
+    const d = det(id), P = ns.map(n => d.list.find(o => o.n === n).parts[0].m), x = P.map(p => p[0]), y = P.map(p => p[1]), b = [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)], w = Math.max(b[2] - b[0], b[3] - b[1]);
+    if (w * ZMAX < 40 || view.z > ZMAX * 0.95) return pick(id, state.pt && state.pt.id === id && ns.includes(state.pt.n + 1) ? state.pt.n + 1 : ns[0]);
+    const v = Object.assign({}, view), f = free(), o = d.list.find(q => q.n === ns[0]); v.z = cl(side() * 0.6 / w, view.z * 1.5, Math.min(ZMAX, view.z * 4)); state.det = id; fly(aim(v, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, W / 2, (f.y0 + f.y1) / 2, zOf(d, o, v.z)));
   }
   /* выбранное место не должно прятаться под карточкой или за краем */
   function reveal(id) {
@@ -419,8 +612,7 @@
     }
   }
   function showOn(id) {
-    const t = byId[id]; if (!inside(t, BOUNDS) && scene) setLayer('3d', true);
-    fitted = true; AG.go('map'); select(id, false); fly(viewOf(id));
+    goMap(id); select(id, false); fly(viewOf(id));
   }
   function center(p, span) { fitted = true; const v = Object.assign({}, view, { cx: X(p.lon), cy: Y(p.lat) }); if (span && W) v.z = W / span; fly(v); }
   const inside = (p, b) => { const x = X(p.lon), y = Y(p.lat); return x > b[0] && x < b[2] && y > b[1] && y < b[3]; };
@@ -519,6 +711,8 @@
   function tap(x, y) {
     let best = null, bd = 2; shown.forEach(o => { const d = o.hit(x, y); if (d < bd) { bd = d; best = o; } });
     if (!best) return select(null);
+    if (best.pts) return openPts(...best.pts);
+    if (best.pt) { const [id, n] = best.pt, same = () => state.pt && state.pt.id === id && state.pt.n === n; if (same()) second = setTimeout(() => { if (same() && state.tab === 'map') AG.openTemple(id, n); }, 330); else pick(id, n); return; }
     if (best.ids) { const p = best.ids.map(spotOf), b = [Math.min(...p.map(s => s.x)), Math.min(...p.map(s => s.y)), Math.max(...p.map(s => s.x)), Math.max(...p.map(s => s.y))], m = Math.max(160, (b[2] - b[0] + b[3] - b[1]) * 0.12); return fit([b[0] - m, b[1] - m, b[2] + m, b[3] + m], 1.2); }
     /* второе касание выбранного места открывает описание; пауза нужна, чтобы не спутать с двойным касанием */
     if (best.id === state.sel) { second = setTimeout(() => { if (state.sel === best.id && state.tab === 'map') AG.openTemple(best.id); }, 330); return; }
@@ -552,17 +746,17 @@
     $('#z-out').addEventListener('click', () => smoothZoom(W / 2, H / 2, 1 / 1.7));
     let step = 0;
     $('#z-fit').addEventListener('click', () => { const q = home(), list = [[q.b, q.pad], [BOUNDS, 1.02]].concat(is3() ? [[WIDE, 1]] : []); const near = Math.abs(Math.log(frameBox(q.b, q.pad).z / view.z)) < 0.12; step = near ? 1 : step && step + 1 < list.length ? step + 1 : 0; const s = list[step]; fit(s[0], s[1]); });
-    $('#z-me').addEventListener('click', () => { const p = AG.pos(); if (p && onMap(p)) center(p, 900); });
+    $('#z-me').addEventListener('click', () => { const p = AG.pos(); if (p && onMap(p)) { const n = p.src === 'gps' && AG.nearPts(p, 60)[0], d = n && det(n.id); center(p, d ? cl(W / side() * d.size, 70, n.d < 25 ? 110 : 260) : 900); } });
     $('#z-layer').addEventListener('click', () => setLayer(is3() ? 'plan' : '3d'));
-    $('#kingchip').addEventListener('click', () => setKing(null));
+    $('#kingchip').addEventListener('click', () => setKing(null)); $('#ptchip').addEventListener('click', () => { if (chipGo) chipGo(); });
     window.addEventListener('resize', resize);
     const themed = () => { pal = null; redraw(); };
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', themed);
     new MutationObserver(themed).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    if (document.fonts && document.fonts.load) Promise.all([document.fonts.load('15px Forum'), document.fonts.load('500 12px "Golos Text"')]).then(redraw, () => {});
+    if (document.fonts && document.fonts.load) Promise.all([document.fonts.load('15px Forum'), document.fonts.load('500 12px "Golos Text"')]).then(() => { wraps.clear(); redraw(); }, () => {});
   }
   /* портрет храма для карточки; false — показать нечего */
   const portrait = (id, canvas, o) => { if (!scene || !AG.models.M[id]) return false; const ok = scene.portrait(id, canvas, Object.assign({ dark: isDark() }, o)); if (ok && state.tab === 'map' && !state.open) redraw(); return ok; };
 
-  Object.assign(AG.map, { init, resize, redraw, select, setKing, showOn, center, onMap, setRoute, setLayer, portrait, debug: () => ({ view, W, H, layer: is3() ? '3d' : 'plan', box: routeBox(), core: CORE, busy: !!anim, stats: scene ? scene.stats() : null, shown: shown.map(s => s.id || s.ids) }) });
+  Object.assign(AG.map, { init, resize, redraw, select, setKing, showOn, showPt, showDetails, onPos: paintFx, center, onMap, setRoute, setLayer, portrait, debug: () => ({ view, W, H, layer: is3() ? '3d' : 'plan', box: routeBox(), core: CORE, busy: !!anim, stats: scene ? scene.stats() : null, shown: shown.map(s => s.id || s.ids).filter(Boolean), pins: shown.map(s => s.pt || s.pts).filter(Boolean), at: shown.filter(s => s.xy).map(s => (s.pt || s.pts).concat(s.xy)), live: (l => l && { id: l.d.id, a: l.a })(live()), chip: chipKey }) });
 })();
