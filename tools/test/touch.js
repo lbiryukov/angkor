@@ -4,7 +4,6 @@ const { BASE, shot, open, sleep } = require('./common');
 (async () => {
   const only = ['жесты', 'выбор'].includes(process.argv[2]) ? process.argv[2] : null, name = process.argv[only ? 3 : 2] || 'touch.png';
   const { b, p } = await open(); const cdp = await p.createCDPSession(); let bad = 0; await p.setViewport({ width: 390, height: 780, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
-  await p.evaluateOnNewDocument(() => localStorage.setItem('angkor.v1', JSON.stringify({ dayPick: 'day3' })));   /* день, который начинается с Ангкор-Вата */
   await p.goto(BASE + '/index.html#map', { waitUntil: 'load' });
   const calm = () => p.waitForFunction(() => { const d = AG.map.debug(); return !d.busy && (!d.stats || d.stats.ready); }, { timeout: 90000, polling: 100 });
   const view = () => p.evaluate(() => { const d = AG.map.debug(); return Object.assign({ layer: d.layer }, d.view); });
@@ -44,7 +43,7 @@ const { BASE, shot, open, sleep } = require('./common');
   }
 
   if (only !== 'жесты') {
-  await p.evaluate(() => { const v = AG.map.debug().view; Object.assign(v, { cx: 400, cy: -1500, z: .09, rot: -18, tilt: 52 }); AG.map.redraw(); }); await sleep(500); await calm();
+  await p.evaluate(() => { AG.map.setRoute('day3'); const v = AG.map.debug().view; Object.assign(v, { cx: 400, cy: -1500, z: .09, rot: -18, tilt: 52 }); AG.map.redraw(); }); await sleep(500); await calm();
   q = await onScreen('angkor-wat'); await tap(q[0], q[1] - 8); await sleep(500); await calm();
   const card = () => p.evaluate(() => { const c = document.querySelector('#mapcard'); return c.hidden ? null : { t: c.querySelector('h3').textContent, h: Math.round(c.getBoundingClientRect().height) }; });
   g = await card(); say('касание храма открывает карточку', g && g.t === 'Ангкор-Ват', JSON.stringify(g)); await p.screenshot({ path: shot(name) });
