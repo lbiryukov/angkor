@@ -24,7 +24,7 @@ def add_src(o, title, url):
     o.setdefault("sources", [])
     if not any(s.get("url") == url for s in o["sources"]): o["sources"].insert(0, {"title": title, "url": url})
 # Сверка декабря 2026 года. verified.json: правки с источником и цитируемым фактом; unverified.json: что подтвердить не удалось.
-# Правки, у которых источник только persee.fr, включены по решению владельца. Новых запросов туда не делать: robots.txt запрещает автоматический доступ. Выключить: USE_PERSEE = False.
+# Правки, у которых источник только persee.fr, включены по решению владельца. Выключить: USE_PERSEE = False.
 USE_PERSEE = True
 VER = json.load(open("verified.json", encoding="utf-8"))
 STALE = re.compile(r"^Текст написан по знаниям модели|^Текст написан моделью")
