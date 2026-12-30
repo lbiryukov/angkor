@@ -266,7 +266,12 @@
     im.onerror = () => { URL.revokeObjectURL(url); showMsg('Этот файл не открывается как изображение. Попробуй JPEG или PNG.'); };
     im.src = url;
   }
+  /* Рассказ о месте: название, короткий и средний тексты. После снимка он начинается сам, если место определено
+     уверенно и о нём ещё не рассказывали; выключатель «Читать сразу» стоит рядом с кнопкой «Слушать». */
+  const heard = {}, autoOn = () => AG.store.get('autoVoice', true) !== false;
+  const story = t => AG.speak([t.name + '.', t.s, t.m], t.id, ['n', 's', 'm']);
   function onShot(canvas, fromGallery) {
+    if (autoOn()) AG.primeVoice();
     const p = AG.pos();
     /* место на момент кадра; для снимка из галереи оно неизвестно */
     const here = fromGallery ? null : (AG.currentTemple() || (presetId && byId[presetId]) || null);
@@ -339,7 +344,9 @@
       else if (proof || view) { cls = 'bad'; subject = seen; head = 'Не совпадает'; sub = 'По месту ты здесь: «' + s.here.name + '», а ' + (proof ? 'в кадре ' + what + ', это ' + seen.name : 'такой вид есть в другом месте: ' + seen.name) + '.'; }
     }
     const box = h('div', { class: 'pad' });
-    box.append(h('div', { class: 'verdict ' + cls }, h('div', null, h('b', { text: head }), h('span', { class: 'small muted', text: sub }))));
+    /* кнопка рассказа стоит и здесь, наверху: когда он начинается сам, остановить его можно, не листая вниз */
+    box.append(h('div', { class: 'verdict ' + cls }, h('div', null, h('b', { text: head }), h('span', { class: 'small muted', text: sub })),
+      subject ? h('button', { class: 'btn play', 'data-listen': 'icon', type: 'button', hidden: true, onclick: () => story(subject) }, '▶') : null));
     if (lvl || (G[0] && G[0].d < 45)) box.append(seenBox(G, lvl, subject, s.canvas));
     if (rec && rec.top.length && rec.by === 'phone' && !proof && !view && !(lvl > 1 && s.here)) box.append(h('div', { class: 'guess' }, rec.top.map(x => [h('span', { text: byId[x.id] ? byId[x.id].name : x.id }), h('span', { class: 'muted', text: Math.round(x.p * 100) + '%' }), h('i', null, h('u', { style: 'width:' + Math.round(x.p * 100) + '%' }))])));
     if (rec && rec.spot) box.append(h('p', { class: 'small muted', text: 'Где это: ' + rec.spot }));
@@ -353,7 +360,9 @@
         h('div', { class: 'txt' }, h('p', { text: t.s }), h('p', { text: t.m })),
         h('div', { class: 'row-btns' },
           h('button', { class: 'btn primary', type: 'button', onclick: () => AG.openTemple(t.id) }, 'Открыть карточку'),
-          h('button', { class: 'btn quiet', 'data-listen': '1', type: 'button', hidden: true, onclick: () => AG.speak([t.name + '.', t.s, t.m]) }, 'Слушать'),
+          h('button', { class: 'btn quiet', 'data-listen': '1', type: 'button', hidden: true, onclick: () => story(t) }, 'Слушать'),
+          h('button', { class: 'btn quiet' + (autoOn() ? ' on' : ''), 'data-voice': '1', type: 'button', hidden: true, 'aria-pressed': String(autoOn()), 'aria-label': 'Начинать рассказ сразу после снимка',
+            onclick: e => { const on = !autoOn(); AG.store.set('autoVoice', on); e.currentTarget.classList.toggle('on', on); e.currentTarget.setAttribute('aria-pressed', String(on)); e.currentTarget.textContent = (on ? '✓ ' : '') + 'Читать сразу'; } }, (autoOn() ? '✓ ' : '') + 'Читать сразу'),
           !s.gps && !(AG.pos() && AG.pos().id === t.id) ? h('button', { class: 'btn', type: 'button', onclick: e => { AG.markHere(t.id); e.target.textContent = '● Отмечено'; e.target.classList.add('on'); } }, 'Я здесь') : null));
       /* по геопозиции — ближайшие пункты, без неё — самые важные, по ходу осмотра */
       const by = s.gps && !AG.farFromPark() ? AG.nearPts(s.pos, 400, t.id).map(o => o.n) : [], P = t.pts || [], six = by.length > 2 ? by.slice(0, 6) : P.map((p, i) => i).sort((a, b) => AG.lv(P[a]) - AG.lv(P[b]) || a - b).slice(0, 6).sort((a, b) => a - b);
@@ -374,6 +383,9 @@
     res.append(h('div', { class: 'grab' }), box); AG.paintDst(box);
     if (top) top.start();
     AG.refreshVoice();
+    /* сам рассказ начинаем, только когда место не вызывает сомнений: оно известно по геопозиции или отметке и кадр с ним не спорит, либо узнана деталь, либо снимок уверенно похож на храм */
+    const firm = cls !== 'bad' && (s.here ? true : !!seen || !!(top1 && top1.p >= 0.6 && subject === recT));
+    if (phase !== 'wait' && subject && firm && autoOn() && !heard[subject.id] && !AG.Voice.on) { heard[subject.id] = 1; story(subject); }
   }
 
   /* ---------- жизненный цикл ---------- */

@@ -316,7 +316,12 @@
   }
 
   /* ---------- голос ---------- */
-  const Voice = { kind: null, t: null, on: false, queue: [] };
+  /* Готовые записи (audio.js, папка audio/) есть для названия, короткого и среднего текста. Запись годится, только если
+     текст с тех пор не менялся: это проверяет свёртка. Остальное читает голос телефона, внутри Claude — голос Claude. */
+  const CLIPS = !IN_CLAUDE && window.ANGKOR_AUDIO && window.ANGKOR_AUDIO.clips ? window.ANGKOR_AUDIO : null;
+  const Voice = { kind: null, t: null, on: false, queue: [], el: null, run: 0, file: false, id: null };
+  const textHash = s => { let x = 2166136261; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619); } return (x >>> 0).toString(36); };
+  function clipUrl(id, k, text) { const c = CLIPS && CLIPS.clips[id] && CLIPS.clips[id][k]; return c && c[1] === textHash(text) ? CLIPS.dir + id + '-' + k + '-' + c[0] + '.mp3' : null; }
   function initVoice() {
     const done = () => { if (!Voice.kind && !IN_CLAUDE && 'speechSynthesis' in window) Voice.kind = 'web'; refreshVoice(); };
     if (!HAS_CLAUDE) return done();
@@ -325,8 +330,54 @@
       done();
     }, done);
   }
-  function speak(paras) {
+  /* Браузер разрешает звук только в ответ на касание, а запись начинает играть позже, когда скачается.
+     Поэтому в самом касании проигрываем тишину: после этого тот же проигрыватель можно запускать из кода. */
+  let silence = null;
+  function primeVoice() {
+    if (!CLIPS || Voice.on) return;
+    if (!Voice.el) Voice.el = new Audio();
+    if (!silence) {
+      const n = 400, b = new Uint8Array(44 + n).fill(128), v = new DataView(b.buffer);
+      [0x52494646, 36 + n, 0x57415645, 0x666d7420, 16, 0x01000100, 8000, 8000, 0x01000800, 0x64617461, n].forEach((x, i) => v.setUint32(i * 4, x, [1, 4, 6, 7, 10].includes(i)));
+      silence = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+    }
+    try { Voice.el.src = silence; const pr = Voice.el.play(); if (pr) pr.catch(() => {}); } catch (e) { /* звук запрещён: останется голос телефона */ }
+  }
+  /* paras — абзацы; id и keys — место и то, чему абзацы соответствуют в записях: n — название, s и m — тексты */
+  function speak(paras, id, keys) {
     if (Voice.on) { stopVoice(); return; }
+    const urls = keys ? paras.map((p, i) => clipUrl(id, keys[i], p)) : [];
+    if (urls.length && (urls.every(Boolean) || (!Voice.kind && urls.some(Boolean)))) { primeVoice(); playClips(urls.filter(Boolean), paras, id); }
+    else talk(paras, id);
+  }
+  function playClips(urls, paras, id) {
+    const a = Voice.el || (Voice.el = new Audio()), run = ++Voice.run, live = () => run === Voice.run && Voice.on;
+    Voice.on = true; Voice.file = true; Voice.id = id; refreshVoice();
+    const blobs = urls.map(u => fetch(u).then(r => (r.ok ? r.blob() : Promise.reject(new Error(r.status)))));
+    blobs.forEach(b => b.catch(() => {}));
+    let src = null;
+    const drop = () => { if (src) URL.revokeObjectURL(src); src = null; };
+    const end = () => { drop(); if (live()) { Voice.on = false; refreshVoice(); } };
+    /* записи нет ни в сети, ни в кэше: дочитывает голос телефона */
+    const fail = i => { drop(); if (!live()) return; Voice.on = false; if (Voice.kind) talk(paras.slice(paras.length - urls.length + i), id); else refreshVoice(); };
+    const next = i => {
+      if (!live()) return drop();
+      if (i >= urls.length) return end();
+      blobs[i].then(b => {
+        if (!live()) return;
+        drop(); src = URL.createObjectURL(b);
+        a.onended = () => { if (a.ended) next(i + 1); }; a.onerror = () => fail(i);
+        a.src = src; const pr = a.play(); if (pr) pr.catch(() => fail(i));
+      }, () => fail(i));
+    };
+    next(0);
+    try {
+      const ms = navigator.mediaSession, t = byId[id];
+      if (ms && window.MediaMetadata) { ms.metadata = new MediaMetadata({ title: t ? t.name : 'Ангкор', artist: 'Путеводитель по Ангкору', artwork: [{ src: 'icon-512.png', sizes: '512x512', type: 'image/png' }] }); ms.setActionHandler('pause', stopVoice); ms.setActionHandler('stop', stopVoice); }
+    } catch (e) { /* без плашки на экране блокировки */ }
+  }
+  function talk(paras, id) {
+    Voice.file = false; Voice.id = id || null;
     if (Voice.kind === 'claude') {
       Voice.on = true; refreshVoice();
       Voice.t.speak(paras.map(text => ({ text: text.slice(0, 1900), language: 'ru' }))).catch(() => {}).then(() => { Voice.on = false; refreshVoice(); });
@@ -342,15 +393,27 @@
     }
   }
   function stopVoice() {
-    Voice.on = false; Voice.queue = [];
-    try { if (Voice.kind === 'claude') Voice.t.stop(); else if (Voice.kind === 'web') speechSynthesis.cancel(); } catch (e) { /* нечего останавливать */ }
+    const file = Voice.file;
+    Voice.on = false; Voice.queue = []; Voice.run++;
+    try { if (file) { if (Voice.el) Voice.el.pause(); } else if (Voice.kind === 'claude') Voice.t.stop(); else if (Voice.kind === 'web') speechSynthesis.cancel(); } catch (e) { /* нечего останавливать */ }
     refreshVoice();
   }
   function refreshVoice() {
     document.querySelectorAll('[data-listen]').forEach(b => {
-      const txt = Voice.on ? 'Остановить' : 'Слушать'; b.hidden = !Voice.kind;
+      const txt = Voice.on ? 'Остановить' : 'Слушать'; b.hidden = !Voice.kind && !CLIPS;
       if (b.dataset.listen === 'icon') { b.textContent = Voice.on ? '■' : '▶'; b.setAttribute('aria-label', txt); } else b.textContent = txt;
     });
+    document.querySelectorAll('[data-voice]').forEach(b => { b.hidden = !Voice.kind && !CLIPS; });
+  }
+  /* Кладёт записи в постоянный кэш, чтобы рассказ звучал без сети; лишние, от прежних текстов, убирает. */
+  const AUDIO_CACHE = 'angkor-audio-v1';
+  async function voicePack() {
+    if (!CLIPS || !window.caches) return false;
+    const c = await caches.open(AUDIO_CACHE), want = new Set();
+    T.forEach(t => ['n', 's', 'm'].forEach(k => { const u = clipUrl(t.id, k, k === 'n' ? t.name + '.' : t[k]); if (u) want.add(new URL(u, document.baseURI).href); }));
+    for (const url of want) if (!(await c.match(url))) { const r = await fetch(url); if (!r.ok) return false; await c.put(url, r); }
+    (await c.keys()).forEach(k => { if (!want.has(k.url)) c.delete(k); });
+    return true;
   }
 
   /* ---------- Claude внутри приложения Claude: вопросы и распознавание ---------- */
@@ -468,7 +531,7 @@
     const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Подробность рассказа' },
       [['s', '30 секунд'], ['m', '3 минуты'], ['l', 'Подробно']].map(o => h('button', { type: 'button', 'data-d': o[0], onclick: () => { depth = o[0]; store.set('depth', depth); stopVoice(); paintTxt(); } }, o[1])));
     paintTxt();
-    const listen = h('button', { class: 'btn play', 'data-listen': 'icon', type: 'button', hidden: true, onclick: () => speak([t.name + '.'].concat(spoken())) }, '▶');
+    const listen = h('button', { class: 'btn play', 'data-listen': 'icon', type: 'button', hidden: true, onclick: () => speak([t.name + '.'].concat(spoken()), id, depth === 'l' ? null : ['n', depth]) }, '▶');
 
     /* что смотреть: главное раскрыто, что можно пропустить — строкой с причиной; в длинном списке и остальное строками. Порядок и номера — по ходу осмотра, как на карте */
     const all = t.pts || [], long = all.filter(p => lv(p) < 3).length > 8, shut = p => lv(p) > (long ? 1 : 2), pts = h('div', { class: 'pts' }, all.map((p, i) => pointEl(id, i, shut(p)))); paintDst(pts); onMove = () => paintDst(pts);
@@ -680,7 +743,7 @@
   const AG = window.AG = {
     D, T, byId, MAPD, GROUPS, KINDS, IN_CLAUDE, HAS_CLAUDE, CAN_GPS, state, store, visited, AI, $, h,
     dist, bearing, fmtDist, fmtTime, fmtDur, hoursText, label, brief, paragraphs,
-    pos: () => pos, nearest, xy, ptFrom, nearPts, lookAt, fmtNear, windName, lv, legend, pointEl, paintDst, currentTemple, farFromPark, markHere, go, openTemple, closeSheet, heading, ask, aiError, speak, stopVoice, refreshVoice,
+    pos: () => pos, nearest, xy, ptFrom, nearPts, lookAt, fmtNear, windName, lv, legend, pointEl, paintDst, currentTemple, farFromPark, markHere, go, openTemple, closeSheet, heading, ask, aiError, speak, stopVoice, refreshVoice, primeVoice, voicePack, Voice,
     map: {}, cam: {},
     boot() {
       const hot = window.claude && window.claude.hot;
@@ -705,7 +768,7 @@
         h('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' }), h('meta', { name: 'apple-mobile-web-app-title', content: 'Ангкор' }));
       navigator.serviceWorker.register('sw.js').catch(() => {});
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-      setTimeout(() => { AG.cam.prefetch().catch(() => {}); }, 2500);
+      setTimeout(() => { AG.cam.prefetch().catch(() => {}).then(voicePack).catch(() => {}); }, 2500);
     }
   }
 })();
