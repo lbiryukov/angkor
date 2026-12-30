@@ -4,7 +4,7 @@
 const { BASE, shot, open, sleep } = require('./common');
 (async () => {
   const name = process.argv[2]; let bad = 0; const say = (what, ok, info) => { if (!ok) bad++; console.log((ok ? '✓ ' : '✗ ') + what + ' — ' + info); };
-  const days = ['day1', 'day2', 'day3', 'day4'], { b, p: first } = await open(); await first.close();
+  const { b, p: first } = await open(); await first.goto(BASE + '/index.html#map', { waitUntil: 'load' }); const days = await first.evaluate(() => Object.keys(AG.MAPD.routes)); await first.close();
   await Promise.all(days.map(async day => {
     const c = await b.createBrowserContext(), p = await c.newPage(); await p.setViewport({ width: 390, height: 780, deviceScaleFactor: name ? 2 : 1, isMobile: true, hasTouch: true }); p.on('pageerror', e => { bad++; console.log('PAGEERROR', String(e).slice(0, 300)); });
     await p.goto(BASE + '/index.html#map', { waitUntil: 'load' }); await sleep(800);
