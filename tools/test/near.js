@@ -21,6 +21,8 @@ const { BASE, open, sleep, fakeGps } = require('./common');
     const g = await at(id, title); q = await stand(g); v = await pins(q); const chip = v.chip.startsWith('Рядом: ' + g.t);
     await q.evaluate(() => document.querySelector('#z-me').click()); await sleep(3500); v = { ...(await pins(q)), chip: v.chip }; say('стою у детали «' + title + '»: плашка и метки', chip && v.live === id && v.pins > 0, v); await q.close();
   }
+  /* плоский план кончается раньше дальних храмов: «моё место» переключает на 3D, а не уводит к краю плана */
+  q = await stand(await at('beng-mealea')); await q.evaluate(() => AG.map.setLayer('plan', true)); await sleep(500); await q.evaluate(() => document.querySelector('#z-me').click()); await sleep(3500); v = { layer: await q.evaluate(() => AG.map.debug().layer), ...(await pins(q)) }; say('включён план, а я в Бенг Меалеа: храм и метки на экране', v.layer === '3d' && v.live === 'beng-mealea' && v.pins > 0, v); await q.close();
   for (const [name, lat, lon] of [['в Сием-Рипе', 13.356, 103.856], ['в другой стране', 48.857, 2.352]]) { q = await stand({ lat, lon }); v = await pins(q); say('я ' + name + ': ни плашки, ни меток', !v.live && !v.pins && !v.chip, v); await q.close(); }
   console.log(bad ? 'Не прошло: ' + bad : 'Всё прошло'); await b.close(); process.exit(bad ? 1 : 0);
 })().catch(e => { console.log('СБОЙ', e.message); process.exit(1); });

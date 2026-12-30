@@ -733,7 +733,7 @@
   function showOn(id) {
     goMap(id); select(id, false); fly(viewOf(id));
   }
-  function center(p, span) { fitted = true; const v = Object.assign({}, view, { cx: X(p.lon), cy: Y(p.lat) }); if (span && W) v.z = W / span; fly(v); }
+  function center(p, span) { fitted = true; if (!is3() && !inside(p, BOUNDS) && scene) setLayer('3d', true); const v = Object.assign({}, view, { cx: X(p.lon), cy: Y(p.lat) }); if (span && W) v.z = W / span; fly(v); }
   const inside = (p, b) => { const x = X(p.lon), y = Y(p.lat); return x > b[0] && x < b[2] && y > b[1] && y < b[3]; };
   function onMap(p) { return inside(p, scene ? WIDE : BOUNDS); }
 
