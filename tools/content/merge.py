@@ -3,6 +3,7 @@ import os as _os; _os.chdir(_os.path.dirname(_os.path.abspath(__file__)))  # Ð¿Ñ
 import json, glob, os, re, sys, math
 import patches
 base = json.load(open("base.json", encoding="utf-8"))
+patches.verified(base, "_base"); patches.routes(base)
 cent = json.load(open("../map/osm_centroids.json", encoding="utf-8")) if os.path.exists("../map/osm_centroids.json") else {}
 objs = {t["id"]: t for t in base["temples"]}
 order = [t["id"] for t in base["temples"]]
