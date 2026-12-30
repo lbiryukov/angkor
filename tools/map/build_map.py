@@ -253,6 +253,7 @@ for r in obj['routes']:
     print('route %-6s legs %2d  %.1f км  ' % (r['id'], len(legs), total), [(l['a'] or 'город', l['b'] or 'город', l.get('km'), l.get('min')) for l in legs])
 bx = [p[0] for p in XY.values()]; by = [p[1] for p in XY.values()]
 out = {'origin': [LON0, LAT0], 'k': [round(KX, 2), KY], 'bounds': [int(v) for v in BOUNDS], 'layers': L, 'routes': routes_out}
+if _os.path.exists('far.json'): out['far'] = json.load(open('far.json'))   # дороги и вода дальних мест: их готовит far.py
 js = 'window.ANGKOR_MAP=' + json.dumps(out, separators=(',', ':'), ensure_ascii=False) + ';\n'
 open('../../mapdata.js', 'w', encoding='utf-8').write(js)
 print('mapdata.js %d KB' % (len(js) // 1024))

@@ -15,5 +15,5 @@ async function open(extraArgs) {
 // Подмена геопозиции: вызывать до загрузки страницы.
 const fakeGps = (lat, lon) => `navigator.geolocation.watchPosition=function(ok){setTimeout(function(){ok({coords:{latitude:${lat},longitude:${lon},accuracy:12}})},300);return 1};try{localStorage.setItem('angkor.v1',JSON.stringify({gps:true}))}catch(e){}`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const verdict = p => p.evaluate(() => { const v = document.querySelector('#cam-result .verdict'); const g = [...document.querySelectorAll('#cam-result .guess')].map(x => x.innerText.replace(/\n/g, ' ')); return (v ? v.innerText.replace(/\n/g, ' | ') : 'нет вердикта') + (g.length ? ' :: ' + g.join('; ') : ''); });
+const verdict = p => p.evaluate(() => { const v = document.querySelector('#cam-result .verdict'); const g = [...document.querySelectorAll('#cam-result .guess')].map(x => x.innerText.replace(/\n/g, ' ')); const d = document.querySelector('#cam-result .seen'); return (v ? v.innerText.replace(/\n/g, ' | ') : 'нет вердикта') + (d ? ' :: ' + d.querySelector('.cap').innerText + ' → ' + d.querySelector('h4').innerText + [...d.querySelectorAll('.chip')].map(x => ' / ' + x.innerText).join('') : '') + (g.length ? ' :: ' + g.join('; ') : ''); });
 module.exports = { BASE, SHOTS, shot, open, fakeGps, sleep, verdict };

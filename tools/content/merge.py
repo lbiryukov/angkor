@@ -5,6 +5,8 @@ import patches
 base = json.load(open("base.json", encoding="utf-8"))
 patches.verified(base, "_base")
 cent = json.load(open("../map/osm_centroids.json", encoding="utf-8")) if os.path.exists("../map/osm_centroids.json") else {}
+spots = json.load(open("spots.json", encoding="utf-8"))
+details = json.load(open("../train/details.json", encoding="utf-8"))
 objs = {t["id"]: t for t in base["temples"]}
 order = [t["id"] for t in base["temples"]]
 THOM = {"south-gate", "bayon", "baphuon", "phimeanakas", "elephants", "leper-king"}
@@ -16,7 +18,23 @@ objs["srah-srang"]["kind"] = "baray"; objs["south-gate"]["kind"] = "gate"; objs[
 REQ = ["id", "name", "latin", "lat", "lon", "group", "s", "m", "l", "pts"]
 def words(t):
     return sum(len(p.split()) for x in t.get("l", []) for p in ([x] if isinstance(x, str) else x.get("p", [])))
-report = []; bad = []
+def place(o):
+    """Дописывает пунктам «Что смотреть» место на карте (поле s) из spots.json: метры карты и истинный азимут."""
+    m = spots.get(o["id"], {}); left = dict(m.get("p", {})); (x0, y0), rot = m.get("at", [0, 0]), m.get("rot", 0)
+    c, s = math.cos(math.radians(rot)), math.sin(math.radians(rot))
+    for p in o["pts"]:
+        parts = []
+        for q in left.pop(p["t"], []):
+            opt = q[-1] if isinstance(q[-1], dict) else {}; xy = q[:-1] if opt else q
+            d = {"g": [round(v, 1) for i in range(0, len(xy), 2) for v in (x0 + xy[i] * c - xy[i + 1] * s, y0 + xy[i] * s + xy[i + 1] * c)]}
+            for k in ("f", "v"):
+                if k in opt: d[k] = round(opt[k] - rot) % 360
+            if opt.get("a"): d["a"] = 1
+            parts.append(d)
+        if parts: p["s"] = parts
+        else: nowhere.append((o["id"], p["t"]))
+    for t in left: print("  МЕСТО НЕ ЛЕГЛО: в %s нет пункта «%s»" % (o["id"], t))
+report = []; bad = []; nowhere = []
 for fn in sorted(glob.glob("out/*.json")):
     try: o = json.load(open(fn, encoding="utf-8"))
     except Exception as e: bad.append((fn, "не парсится: %s" % e)); continue
@@ -35,6 +53,7 @@ for fn in sorted(glob.glob("out/*.json")):
     if unc: o["unc"] = unc[:8]
     o["l"] = [x if isinstance(x, str) else {"h": x.get("h", ""), "p": [p for p in x.get("p", []) if p]} for x in o["l"]]
     o["pts"] = [{"t": p.get("t", ""), "w": p.get("w", ""), "d": p.get("d", "")} for p in o.get("pts", []) if p.get("t")]
+    place(o)
     o["tips"] = [x for x in o.get("tips", []) if x]
     o["sources"] = [{"title": s.get("title", ""), "url": s.get("url", "")} for s in o.get("sources", []) if isinstance(s, dict) and str(s.get("url", "")).startswith("https://")][:8]
     o.setdefault("kind", "temple"); o.setdefault("parent", None); o.setdefault("dur", 20); o.setdefault("r", 100)
@@ -51,11 +70,28 @@ for oid, o in objs.items():
         o["lat"], o["lon"] = c["lat"], c["lon"]
         if c["kind"] != "n" and max(c["w"], c["h"]) > 20: o["r"] = int(max(60, min(700, max(c["w"], c["h"]) * 0.62)))
 G_ORDER = ["small", "thom", "grand", "roluos", "west", "far"]
+GEO = ("angkor-thom", "east-baray", "west-baray")
+# пункт города или водоёма, который сам — отдельное место, ссылается на него (поле o): вторую метку там не ставим
+for g in GEO:
+    for p in objs[g]["pts"]:
+        if not p.get("s"): continue
+        x, y = p["s"][0]["g"][:2]
+        for o in objs.values():
+            if o["id"] not in GEO and math.hypot((o["lon"] - 103.859) * 108270.83 - x, (o["lat"] - 13.4412) * 110574 - y) < 12: p["o"] = o["id"]
+# что узнаёт камера (поле k): ключи образцов резьбы и общие сюжеты из tools/train/details.json
+def seen(key, oid, titles):
+    for t in titles:
+        p = next((p for p in objs[oid]["pts"] if p["t"] == t), None) if oid in objs else None
+        if p: p.setdefault("k", []).append(key)
+        else: print("  КАМЕРА: ключ %s — в %s нет пункта «%s»" % (key, oid, t))
+for key, (oid, titles) in details["relief"].items(): seen(key, oid, titles)
+for key, where in details["kind"].items():
+    for oid, titles in where.items(): seen(key, oid, titles)
 for o in objs.values():
     if o["group"] not in G_ORDER: o["group"] = "far"
     w = words(o)
     if "tier" not in o: o["tier"] = 2 if w >= 650 else 3 if w >= 280 else 4
-    if o["id"] in ("angkor-thom", "east-baray", "west-baray"): o["geo"] = True
+    if o["id"] in GEO: o["geo"] = True
     if o["id"] == "angkor-thom": o["r"] = 2150
 ids = sorted(objs, key=lambda i: (G_ORDER.index(objs[i]["group"]), 0 if i in ("angkor-wat", "angkor-thom") else 1, order.index(i) if objs[i].get("tier", 3) <= 2 or i in base_ids else 999, objs[i]["tier"], objs[i]["name"]) if (base_ids := set(t["id"] for t in base["temples"])) else 0)
 # маршруты и лента
@@ -79,3 +115,9 @@ tot = sum(words(o) for o in out["temples"])
 print("объектов %d, из субагентов %d, слов в «Подробно» %d, data.js %d КБ" % (len(out["temples"]), len(report), tot, len(js.encode("utf-8")) // 1024))
 for r in report: print("   %-26s %5d слов %3d пунктов" % r)
 for b in bad: print("  ОТКЛОНЁН", b)
+for i in spots:
+    if i not in objs: print("  МЕСТО НЕ ЛЕГЛО: нет объекта", i)
+total = sum(len(o["pts"]) for o in out["temples"]); rough = sum(1 for o in out["temples"] for p in o["pts"] if p.get("s") and p["s"][0].get("a"))
+print("пунктов «Что смотреть» %d, с местом на карте %d (из них примерно %d), без места %d" % (total, total - len(nowhere), rough, len(nowhere)))
+for i, t in nowhere: print("   без места: %s — %s" % (i, t))
+print("камера знает пунктов: %d" % sum(1 for o in out["temples"] for p in o["pts"] if p.get("k")))

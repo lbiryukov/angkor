@@ -1,4 +1,4 @@
-// Скачут ли подписи 3D-карты при движении: node labels.js [обзор|маршрут|рядом] [имя.png]; без слова — всё подряд.
+// Скачут ли подписи 3D-карты при движении: node labels.js [обзор|маршрут|рядом|детали|деталь] [имя.png]; без слова — всё подряд.
 // Ведём карту пальцем и записываем каждую нарисованную надпись. Сверяем соседние кадры:
 //   скачок  — надпись осталась, но сместилась относительно своего храма больше чем на 6 px;
 //   хлопок  — надпись на экране возникла или пропала сразу, без проявления;
@@ -7,7 +7,9 @@ const { BASE, shot, open, sleep } = require('./common');
 const CASES = {
   'обзор': { route: '', view: { cx: 1500, cy: 1200, z: .026, rot: -18, tilt: 52 } },
   'маршрут': { route: 'day1', view: null },
-  'рядом': { route: '', view: { cx: 1500, cy: 1200, z: .07, rot: -18, tilt: 52 } }
+  'рядом': { route: '', view: { cx: 1500, cy: 1200, z: .07, rot: -18, tilt: 52 } },
+  'детали': { route: '', at: 'bayon', view: { z: 2.4, rot: 0, tilt: 50 } },           /* метки «Что смотреть» и их названия */
+  'деталь': { route: '', at: 'bayon', pt: 10, view: null }                               /* одна деталь выбрана */
 };
 (async () => {
   const only = CASES[process.argv[2]] ? process.argv[2] : null, name = process.argv[only ? 3 : 2]; let bad = 0;
@@ -24,7 +26,8 @@ const CASES = {
   const frame = () => p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
   await calm();
   for (const k of only ? [only] : Object.keys(CASES)) {
-    const c = CASES[k]; await p.evaluate((r, v) => { AG.map.setRoute(r, !!r); if (v) { Object.assign(AG.map.debug().view, v); AG.map.redraw(); } }, c.route, c.view); await sleep(900); await calm(); await sleep(900);
+    const c = CASES[k]; await p.evaluate(c => { AG.map.setRoute(c.route, !!c.route); if (c.pt != null) AG.map.showPt(c.at, c.pt); else AG.map.select(null); }, c); if (c.pt != null) { await sleep(300); await calm(); }
+    await p.evaluate(c => { if (c.view) { const m = c.at && AG.models.M[c.at].at; Object.assign(AG.map.debug().view, m ? { cx: m[0], cy: m[1] } : {}, c.view); AG.map.redraw(); } }, c); await sleep(900); await calm(); await sleep(900);
     if (name) await p.screenshot({ path: shot(k + '-' + name) });
     await p.evaluate(() => { FR.length = 0; AG.map.redraw(); }); await sleep(400);
     /* восьмёрка по экрану маленькими шагами, как медленный палец */
@@ -35,7 +38,15 @@ const CASES = {
     const count = n => p.evaluate(n => {
       const d = AG.map.debug(), S = AG.scene, W = d.W, H = d.H, at = {}, up = s => s.toUpperCase();
       AG.T.forEach(t => { const m = AG.models.M[t.id], q = m && m.at || null; if (q) at[up(AG.label(t))] = q; });
-      const frames = FR.slice(0, n).filter(f => f.view).map(f => { const c = S.camera(f.view, W, H), o = {}; f.t.forEach(t => { const g = at[up(t.s)], num = /^\d/.test(t.s); if (!g && !num) return; const s = g ? S.project(c, g[0], g[1], 0) : [0, 0]; const e = { x: t.x, y: t.y, a: t.a, dx: t.x - s[0], dy: t.y - s[1], num, seen: t.x > 0 && t.x < W && t.y > 50 && t.y < H }; const l = o[t.s] = o[t.s] || []; l.push(e); }); return o; });
+      /* детали: к каким точкам земли относится надпись — строка названия (их бывает две) или номер, у слипшихся «8–11» середина */
+      const pts = (AG.byId[d.live && d.live.id] || {}).pts || [], half = g => { const l = []; for (let i = 2; i < g.length; i += 2) l.push(Math.hypot(g[i] - g[i - 2], g[i + 1] - g[i - 1])); let t = l.reduce((a, b) => a + b, 0) / 2; for (let i = 0; i < l.length; i++) { if (t <= l[i]) { const k = t / (l[i] || 1); return [g[2 * i] + (g[2 * i + 2] - g[2 * i]) * k, g[2 * i + 1] + (g[2 * i + 3] - g[2 * i + 1]) * k]; } t -= l[i]; } return g; };
+      const spots = s => {
+        if (!/^\d/.test(s)) { const q = pts.find(q => q.s && (q.t.startsWith(s) || q.t.endsWith(s) || s.endsWith('…') && q.t.includes(s.slice(0, -1)))); return q ? [half(q.s[0].g)] : []; }
+        const n = s.split(/[·–]/).map(Number), ns = s.includes('–') ? pts.map((_, i) => i + 1).slice(n[0] - 1, n[1]) : n, own = ns.map(i => pts[i - 1] && pts[i - 1].s); if (!own.every(Boolean)) return [];
+        if (own.length === 1) return own[0].map(q => half(q.g)); const m = own.map(q => half(q[0].g)); return [[0, 1].map(k => m.reduce((a, q) => a + q[k], 0) / m.length)];
+      };
+      const frames = FR.slice(0, n).filter(f => f.view).map(f => { const c = S.camera(f.view, W, H), o = {}; f.t.forEach(t => { let num = /^\d/.test(t.s); const g = at[up(t.s)] ? [at[up(t.s)]] : spots(t.s); if (!g.length && !num) return; if (g.length) num = false;
+        const s = g.map(q => S.project(c, q[0], q[1], 0)).filter(Boolean).sort((a, b) => Math.hypot(t.x - a[0], t.y - a[1]) - Math.hypot(t.x - b[0], t.y - b[1]))[0] || [0, 0]; const e = { x: t.x, y: t.y, a: t.a, dx: t.x - s[0], dy: t.y - s[1], num, seen: t.x > 0 && t.x < W && t.y > 50 && t.y < H }; const l = o[t.s] = o[t.s] || []; l.push(e); }); return o; });
       let jump = 0, pop = 0, swap = 0; const who = {}, note = (s, w) => { (who[s] = who[s] || []).push(w); };
       /* у каждой яркой надписи должна быть пара рядом в соседнем кадре; название сверяем по месту у храма, номер — по месту на экране */
       const pair = (e, l) => (l || []).find(q => (e.num ? Math.hypot(e.x - q.x, e.y - q.y) <= 22 : Math.hypot(e.dx - q.dx, e.dy - q.dy) <= 6)), lost = (l, m, s, w) => (l || []).forEach(e => { if (!e.seen || pair(e, m)) return; swap++; if (e.a > .5) { if (m) { jump++; note(s, 'скачок'); } else { pop++; note(s, w); } } });

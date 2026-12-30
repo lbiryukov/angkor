@@ -3,6 +3,7 @@ import os as _os; _os.chdir(_os.path.dirname(_os.path.abspath(__file__)))  # п�
 import os, sys, json, base64, numpy as np, torch, torchvision as tv, onnx, onnxruntime as ort
 from PIL import Image
 from embed import prep, center_box
+from reliefs import save_temples
 ck = torch.load("ft_full.pt", map_location="cpu"); classes = ck["classes"]
 net = tv.models.efficientnet_b0(weights="IMAGENET1K_V1").eval()
 net.features[6:].load_state_dict(ck["tail"]); net.classifier = torch.nn.Identity(); net.eval()
@@ -12,7 +13,7 @@ onnx.checker.check_model(onnx.load(out))
 W = ck["head"]["weight"].numpy().astype(np.float32); b = ck["head"]["bias"].numpy().astype(np.float32)
 cv = json.load(open("ft_cv.json")) if len(sys.argv) > 2 else {}
 head = {"model": sys.argv[1], "dim": int(W.shape[1]), "norm": False, "classes": classes, "W": base64.b64encode(W.tobytes()).decode(), "b": [round(float(v), 5) for v in b], "cv": cv}
-json.dump(head, open("../../model/head.json", "w"), separators=(",", ":"))
+save_temples(head)
 s = ort.InferenceSession(out, providers=["CPUExecutionProvider"])
 idx = json.load(open("index.json", encoding="utf-8")); pick = {}
 for f, v in sorted(idx.items()):   # по одному имеющемуся на диске снимку для шести храмов
