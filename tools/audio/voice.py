@@ -3,7 +3,8 @@
 
     python3 tools/audio/voice.py            # досинтезировать то, чего нет, убрать лишнее, пересобрать audio.js
     python3 tools/audio/voice.py список     # только показать, что устарело
-    python3 tools/audio/voice.py сверка     # распознать готовые записи обратно в текст и сравнить (нужна модель asr/)
+    python3 tools/audio/voice.py сверка     # распознать готовые записи обратно в текст и сравнить
+    python3 tools/audio/voice.py ударения   # как голос расставит ударения сам: спорные слова и полный список
     python3 tools/audio/voice.py проба байон.wav "Байон стоит в центре Ангкор-Тома."
 
 Синтез идёт на этом компьютере, без облака и ключей. Движок и голос заданы в VOICE; сменил голос — все записи
@@ -13,6 +14,7 @@
 Нужны: torch (хватает CPU), numpy, ffmpeg с libmp3lame; для Piper и сверки ещё sherpa-onnx младше второй версии.
 Модели скачиваются в tools/audio/models/ (в git не хранятся).
 """
+import difflib
 import hashlib
 import json
 import os
@@ -35,8 +37,8 @@ UA = 'angkor-guide-audio/1.0 (static site build script)'
 
 # Голос. Silero v5_ru: лицензия CC BY-NC-SA 4.0 (некоммерческое использование, с указанием авторов), ударения ставятся знаком «+».
 # Piper (ruslan, irina, denis, dmitri): запасной движок, ударения из say.json не понимает.
-# VOICE = {'engine': 'silero', 'model': 'v5_ru', 'speaker': 'xenia', 'rate': 48000}
-VOICE = {'engine': 'piper', 'model': 'ruslan', 'speaker': 0, 'rate': 22050}
+VOICE = {'engine': 'silero', 'model': 'v5_ru', 'speaker': 'xenia', 'rate': 48000}
+# VOICE = {'engine': 'piper', 'model': 'ruslan', 'speaker': 0, 'rate': 22050}
 TAG = '%(engine)s %(model)s %(speaker)s' % VOICE
 MP3 = ['-ar', '24000', '-ac', '1', '-c:a', 'libmp3lame', '-b:a', '32k']   # речь, моно: около 240 КБ на минуту
 TAIL = {'n': 0.45, 's': 0.7, 'm': 0.3}     # тишина в конце записи, секунд: пауза перед следующей частью
@@ -89,11 +91,14 @@ class Silero:
         self.ok = set(getattr(self.m, 'symbols', '')) or None
 
     def clean(self, s):
-        s = s.replace('—', '–').replace(' - ', ' – ').replace('-', ' ')   # дефис голос не знает: «Ангкор-Ват» читается как два слова
-        s = s.lower() if self.ok and 'А' not in self.ok else s
+        s = s.replace('—', '–').lower()        # голос знает только строчные буквы и свой набор знаков
         if self.ok:
             s = ''.join(ch for ch in s if ch in self.ok)
         return re.sub(r'\s+', ' ', s).strip()
+
+    def accents(self, sentence):
+        """Как голос сам расставит ударения там, где их нет в тексте."""
+        return self.m.packages[0].accentor(self.clean(sentence), put_stress=True, put_stress_homo=True, put_yo=True, put_yo_homo=True, stress_single_vowel=False)
 
     def say(self, sentence):
         a = self.m.apply_tts(text=self.clean(sentence), speaker=VOICE['speaker'], sample_rate=VOICE['rate'])
@@ -194,6 +199,24 @@ def build(dry):
     print('голос %s: файлов %d, %.1f МБ, около %d мин' % (TAG, len(rows), size / 1e6, secs / 60))
 
 
+def accents():
+    """Слова, которым голос в разных местах ставит разное ударение, и все слова с ударениями: список для просмотра глазами."""
+    import collections
+    forms, ctx = collections.defaultdict(collections.Counter), {}
+    for pid, k, text, sp, name in plan():
+        for s in sentences(sp):
+            ws = re.findall(r'[а-яё+]+', engine().accents(s))
+            for i, w in enumerate(ws):
+                if len(re.findall('[аеёиоуыэюя]', w)) > 1:
+                    forms[w.replace('+', '')][w] += 1
+                    ctx.setdefault(w, ' '.join(ws[max(0, i - 3):i + 3]).replace('+', ''))
+    for b in sorted(forms):
+        if len(forms[b]) > 1:
+            print('  '.join('%s ×%d (%s)' % (w, n, ctx[w]) for w, n in forms[b].items()))
+    print()
+    print(' '.join(sorted(w for f in forms.values() for w in f)))
+
+
 def words(s):
     return re.sub(r'[^а-яе ]', ' ', s.lower().replace('ё', 'е').replace('+', '')).split()
 
@@ -235,10 +258,14 @@ def check():
         e = distance(want, got)
         total += len(want)
         wrong += e
-        worst.append((e / max(1, len(want)), name, ' '.join(got)))
+        ops = difflib.SequenceMatcher(None, want, got, autojunk=False).get_opcodes()
+        diff = '; '.join('%s → %s' % (' '.join(want[a:b]) or '∅', ' '.join(got[c:d]) or '∅') for op, a, b, c, d in ops if op != 'equal')
+        worst.append((e / max(1, len(want)), k == 'n', name, diff))
     worst.sort(reverse=True)
-    for w, name, got in worst[:12]:
-        print('%4.0f%%  %s  %s' % (w * 100, name, got[:150]))
+    # названия распознаватель не знает и пишет как слышит; в текстах смотри на «→ ∅»: это пропавшие слова
+    for short in (True, False):
+        for w, n, name, diff in [x for x in worst if x[1] == short][:15]:
+            print('%4.0f%%  %s  %s' % (w * 100, name, diff[:400]))
     print('слов %d, расхождений %d (%.1f%%)' % (total, wrong, 100 * wrong / max(1, total)))
 
 
@@ -246,6 +273,8 @@ if __name__ == '__main__':
     cmd = sys.argv[1] if len(sys.argv) > 1 else ''
     if cmd == 'сверка':
         check()
+    elif cmd == 'ударения':
+        accents()
     elif cmd == 'проба':
         a = synth(say.spoken(sys.argv[3]), 0.2)
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(VOICE['rate']), '-ac', '1', '-i', '-', os.path.join(os.getcwd(), sys.argv[2])], input=a.astype('<f4').tobytes(), check=True)

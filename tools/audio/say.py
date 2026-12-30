@@ -6,8 +6,11 @@
     python3 tools/audio/say.py angkor-wat # готовый текст одного места
 
 Правила покрывают обычные случаи. Всё остальное лежит в say.json:
-  fix    — «как написано» → «как читать», подставляется до правил;
-  stress — основы слов с плюсом перед ударной гласной: «Ангк+ор» подойдёт и к «Ангкора».
+  fix     — «как написано» → «как читать», подставляется до правил;
+  stress  — основы слов с плюсом перед ударной гласной: «Ангк+ор» подойдёт и к «Ангкора»;
+  words   — слова целиком, в которых голос Silero ставит ударение не туда: «втор+ой», «вор+от»;
+  phrases — то же для слов, где ударение зависит от соседей: «вдоль стены» → «вдоль стен+ы».
+Как голос расставит ударения сам, показывает `voice.py ударения`: после правки текстов просмотри этот список.
 Если после правил в тексте осталась цифра или латинская буква, скрипт останавливается и показывает место:
 значит, нужна новая запись в fix.
 """
@@ -161,6 +164,8 @@ for st in CFG['stress']:
     head = re.escape(bare) if bare[0].isupper() else '[%s%s]%s' % (bare[0], bare[0].upper(), re.escape(bare[1:]))
     STRESS.append((re.compile(r'(?<![А-Яа-яёЁ+])%s(?=(?:%s)?(?![а-яё+]))' % (head, ENDS)), st))
 STRESS.sort(key=lambda p: -len(p[1]))
+WORDS = [(re.compile(r'(?<![А-Яа-яёЁ+])[%s%s]%s(?![а-яё+])' % (w.replace('+', '')[0], w.replace('+', '')[0].upper(), re.escape(w.replace('+', '')[1:]))), w) for w in CFG['words']]
+PHRASES = sorted(CFG['phrases'].items(), key=lambda kv: -len(kv[0]))
 
 LET = 'A-Za-zА-Яа-яёЁ'
 MONTHS = 'января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря'
@@ -221,6 +226,8 @@ def spoken(text, log=None):
     def year(m):
         w = m.group(2)
         c = ('d' if _prev(m.string, m.start())[-1:] in (['к'], ['ко']) else 'p') if w == 'году' else yc[w]
+        if w == 'году':
+            w = 'год+у' if c == 'p' else 'г+оду'    # «в году́», но «к го́ду»: голос сам это путает
         return ordinal(int(m.group(1)), c) + ' ' + w
     s = sub(r'(?<![\d,])(\d{3,4}) (года|годом|году|годе|год)\b', year, s)
 
@@ -276,7 +283,9 @@ def spoken(text, log=None):
     if bad:
         raise ValueError('ОСТАЛАСЬ ЦИФРА ИЛИ ЛАТИНИЦА: …%s… — добавь запись в fix (say.json)' % s[max(0, bad.start() - 40):bad.end() + 30])
 
-    for pat, st in STRESS:
+    for a, b in PHRASES:
+        s = re.sub(r'(?<![А-Яа-яёЁ+])[%s%s]%s(?![а-яё+])' % (a[0], a[0].upper(), re.escape(a[1:])), lambda m: m.group(0)[0] + b[1:], s)
+    for pat, st in WORDS + STRESS:
         s = pat.sub(lambda m: (st if m.group(0)[0] == st.replace('+', '')[0] else st[0].upper() + st[1:]) if st[0] != '+' else st, s)
     return s
 
