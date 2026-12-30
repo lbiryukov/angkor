@@ -200,6 +200,18 @@
   /* телефон проснулся на следующее утро со старой страницей: переходим на новый день */
   document.addEventListener('visibilitychange', () => { if (!document.hidden && shownDay !== null && dayPick() === 'auto' && dayRoute().id !== shownDay) applyDay(); });
 
+  /* ---------- во весь экран ---------- */
+  /* Прячет панели браузера: сам он их не уберёт, потому что страница не прокручивается. Кнопки нет там, где она не нужна
+     (установлено на домашний экран) или не сработает (Safari на iPhone, встроенная страница без разрешения). */
+  const fullBtn = $('#full-btn');
+  function paintFull() { fullBtn.setAttribute('aria-label', document.fullscreenElement ? 'Показать панели браузера' : 'Во весь экран'); }
+  fullBtn.hidden = !document.fullscreenEnabled || matchMedia('(display-mode: standalone)').matches;
+  fullBtn.addEventListener('click', () => {
+    const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    if (p) p.catch(() => {});   /* браузер отказал: всё остаётся как было */
+  });
+  document.addEventListener('fullscreenchange', paintFull); paintFull();
+
   /* ---------- вкладки и адрес ---------- */
   function setHash(name) { try { history.replaceState(null, '', '#' + name); } catch (e) { /* в песочнице адрес может быть недоступен */ } }
   function go(tab) {
@@ -603,6 +615,7 @@
     if (done) about.append(h('div', { class: 'row-btns' }, reset));
     if (IN_CLAUDE) about.append(h('p', { class: 'small muted', text: 'Внутри Claude страница не получает геопозицию и не работает без сети. Место отмечается кнопкой «Я здесь» в карточке или снимком на вкладке «Камера».' }));
     else about.append(h('p', { class: 'small muted', text: (CAN_GPS ? 'Геопозиция включается нажатием на строку в шапке. Страница сохраняется в кэше и открывается без сети. ' : 'Геопозиция работает только при открытии по HTTPS. ') + 'Снимки, заметки и геопозиция остаются в телефоне и никуда не отправляются.' }));
+    if (!IN_CLAUDE && !fullBtn.hidden) about.append(h('p', { class: 'small muted', text: 'Панели браузера убирает кнопка со стрелками на карте. Чтобы их не было совсем, добавь страницу на домашний экран из меню браузера.' }));
     about.append(h('p', { class: 'small muted', text: 'Карта построена по данным участников OpenStreetMap (лицензия ODbL). Тексты написал Claude по своим знаниям. По источникам сверена только часть практических сведений; что не проверено, сказано в конце каждой карточки.' }));
     root.append(about);
   }

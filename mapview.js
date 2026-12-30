@@ -344,7 +344,7 @@
     if (where && spotNow !== where) moved = now; where = spotNow; const moving = !!anim || now - moved < REST; clearTimeout(settle); if (moving) settle = setTimeout(retext, REST + 10);
     /* места под кнопками и масштабом: новая подпись туда не встаёт, а едущая проходит под ними */
     const at = (x, y, z) => GL.project(c, x, y, z || 0), up = state.sel ? lift : 12, tall = $('#z-me').hidden ? 240 : 290, ui = [[W - 56, H - up - tall, W, H - up], foot()], placed = [], bodies = [], loose = [], king = state.king;
-    const chip = $('#kingchip'); if (!chip.hidden) ui.push([chip.offsetLeft - 6, 0, W, chip.offsetTop + chip.offsetHeight + 4]);
+    const chip = $('#kingchip'); if (!chip.hidden) ui.push([chip.offsetLeft - 6, 0, W, chip.offsetTop + chip.offsetHeight + 4]); if (!$('#full-btn').hidden) ui.push([W - 56, 0, W, 56]);
     /* берём и то, что чуть за краем: подпись въезжает на экран уже на своём месте */
     const alive = id => { const t = tags.get(id); return t && (t.on || t.old.length); };
     const list = scene.items.filter(i => i.on || i.stop >= 0 || alive(i.id)).map(i => {
