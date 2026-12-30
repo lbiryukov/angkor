@@ -181,19 +181,22 @@ print({k: (len(v), len(json.dumps(v, separators=(',', ':'))) // 1024) for k, v i
 # ---------- граф дорог и маршруты ----------
 COST = {'trunk': 1.0, 'primary': 1.0, 'secondary': 1.0, 'tertiary': 1.1, 'unclassified': 1.25, 'residential': 1.6, 'living_street': 1.6, 'service': 1.8, 'track': 2.2,
         'trunk_link': 1.0, 'primary_link': 1.0, 'secondary_link': 1.0, 'tertiary_link': 1.1, 'pedestrian': 5, 'footway': 5, 'path': 5, 'steps': 8, 'cycleway': 3}
+def closed(t):   # машинам и тук-тукам сюда нельзя: пешком пройти можно, в маршрут на колёсах такая дорога не годится
+    return (t.get('motor_vehicle') or t.get('vehicle')) in ('no', 'private')
 G = collections.defaultdict(list); drive = set()
 for wid, (nd, t) in ways.items():
     c = COST.get(t.get('highway'))
     if not c or t.get('access') in ('no', 'private'): continue
+    shut = closed(t)
     for a, b in zip(nd, nd[1:]):
         if a in XY and b in XY:
             d = math.hypot(XY[a][0] - XY[b][0], XY[a][1] - XY[b][1])
-            G[a].append((b, d * c, d)); G[b].append((a, d * c, d))
-            if c < 3: drive.add(a); drive.add(b)
+            G[a].append((b, d * c, shut)); G[b].append((a, d * c, shut))
+            if c < 3 and not shut: drive.add(a); drive.add(b)
 drive = list(drive)
 main = set()
 for wid, (nd, t) in ways.items():
-    if t.get('highway') in ('trunk', 'primary', 'secondary', 'tertiary', 'unclassified'): main.update(n for n in nd if n in XY)
+    if t.get('highway') in ('trunk', 'primary', 'secondary', 'tertiary', 'unclassified') and not closed(t): main.update(n for n in nd if n in XY)
 main = list(main); anynode = list(G.keys())
 def nearest(pool, x, y):
     b = min(pool, key=lambda n: (XY[n][0] - x) ** 2 + (XY[n][1] - y) ** 2)
@@ -204,14 +207,15 @@ def snap(x, y):
     return n, d
 # подъезды к большим храмам: где останавливается транспорт
 ACCESS = {'angkor-wat': (13.41247, 103.85935), 'ta-prohm': (13.43497, 103.88430), 'preah-khan': (13.46195, 103.86660), 'banteay-kdei': (13.42985, 103.90170),
-          'neak-pean': (13.46905, 103.89465), 'phnom-bakheng': (13.42440, 103.85975), 'banteay-srei': (13.59890, 103.96400), 'bakong': (13.33600, 103.97700)}
-def path(a, b):
+          'neak-pean': (13.46747, 103.89485), 'phnom-bakheng': (13.42440, 103.85975), 'banteay-srei': (13.59890, 103.96400), 'bakong': (13.33600, 103.97700)}
+def path(a, b, car=False):
     dist = {a: 0}; prev = {}; pq = [(0, a)]
     while pq:
         d, u = heapq.heappop(pq)
         if u == b: break
         if d > dist.get(u, 1e18): continue
-        for v, w, _ in G[u]:
+        for v, w, shut in G[u]:
+            if car and shut: continue
             nd_ = d + w
             if nd_ < dist.get(v, 1e18): dist[v] = nd_; prev[v] = u; heapq.heappush(pq, (nd_, v))
     if b not in dist: return None
@@ -240,11 +244,12 @@ for r in obj['routes']:
             if not p or ln > 2.2 * straight + 150: line = [(ax, ay), (bx, by)]
             walk = True
         else:
-            qa = P(leave[1], leave[0]) if leave else P(ACCESS[ida][1], ACCESS[ida][0]) if ida in ACCESS else (ax, ay); qb = P(gate[1], gate[0]) if gate else P(ACCESS[idb][1], ACCESS[idb][0]) if idb in ACCESS else (bx, by)
+            out = [P(lo, la) for la, lo in zip(leave[::2], leave[1::2])] if leave else []   # выход пешком: ворота и дальше до места, где ждёт водитель
+            qa = out[-1] if out else P(ACCESS[ida][1], ACCESS[ida][0]) if ida in ACCESS else (ax, ay); qb = P(gate[1], gate[0]) if gate else P(ACCESS[idb][1], ACCESS[idb][0]) if idb in ACCESS else (bx, by)
             na, da = snap(*qa); nb, db = snap(*qb)
-            p = path(na, nb) if na != nb else [na]
+            p = path(na, nb, True) if na != nb else [na]
             if not p: print('NO PATH', r['id'], ida, idb); continue
-            line = [(ax, ay)] + ([qa] if leave or ida in ACCESS else []) + [XY[n] for n in p] + ([qb] if gate or idb in ACCESS else []) + [(bx, by)]
+            line = [(ax, ay)] + (out or ([qa] if ida in ACCESS else [])) + [XY[n] for n in p] + ([qb] if gate or idb in ACCESS else []) + [(bx, by)]
             walk = False
         km = sum(math.hypot(line[i][0] - line[i + 1][0], line[i][1] - line[i + 1][1]) for i in range(len(line) - 1)) / 1000
         total += km
