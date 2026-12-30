@@ -1,8 +1,8 @@
 /* Офлайн-кэш для самостоятельной версии (вне Claude). */
-const CACHE = 'angkor-v6', MODEL = 'angkor-model-v1';
-const CORE = ['./', 'index.html', 'data.js', 'mapdata.js', 'app.js', 'models.js', 'map3d.js', 'mapview.js', 'relief.js', 'camera.js', 'model/head.json', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
+const CACHE = 'angkor-v7', MODEL = 'angkor-model-v1', AUDIO = 'angkor-audio-v1';
+const CORE = ['./', 'index.html', 'data.js', 'mapdata.js', 'audio.js', 'app.js', 'models.js', 'map3d.js', 'mapview.js', 'relief.js', 'camera.js', 'model/head.json', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });
-self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== MODEL).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== MODEL && k !== AUDIO).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
@@ -11,6 +11,11 @@ self.addEventListener('fetch', e => {
   /* большие неизменяемые файлы модели: сначала кэш */
   if (u.origin === location.origin && (/\/ort\//.test(u.pathname) || /\/model\/.*\.(onnx|bin)$/.test(u.pathname))) {
     e.respondWith(caches.open(MODEL).then(c => c.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; }))));
+    return;
+  }
+  /* записи рассказов: имя файла меняется вместе с текстом, поэтому тоже сначала кэш */
+  if (u.origin === location.origin && /\/audio\/.*\.mp3$/.test(u.pathname)) {
+    e.respondWith(caches.open(AUDIO).then(c => c.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; }))));
     return;
   }
   /* свои файлы: сначала сеть, при неудаче кэш; шрифты: сначала кэш */

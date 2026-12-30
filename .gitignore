@@ -12,3 +12,4 @@ tools/test/package-lock.json
 *.log
 *.mjpeg
 __pycache__/
+tools/audio/models/
