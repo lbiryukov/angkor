@@ -44,15 +44,16 @@ const { BASE, shot, open, sleep } = require('./common');
   }
 
   if (!only || only === 'выбор') {
-  await p.evaluate(() => AG.map.setRoute(AG.D.routes.find(r => { const s = r.stops.filter(q => q.id); return s.some((q, i) => q.id === 'angkor-wat' && s[i + 1] && s[i + 1].id === 'south-gate'); }).id));   /* маршрут, где после Ангкор-Вата идут Южные ворота */
+  /* маршрут, где после Ангкор-Вата есть ещё остановка: какая именно, берём из данных */
+  const next = await p.evaluate(() => { for (const r of AG.D.routes) { const s = r.stops.filter(q => q.id), i = s.findIndex(q => q.id === 'angkor-wat'); if (i >= 0 && s[i + 1]) { AG.map.setRoute(r.id); const t = AG.D.temples.find(q => q.id === s[i + 1].id); return { id: t.id, t: t.short || t.name }; } } });
   await p.evaluate(() => { const v = AG.map.debug().view; Object.assign(v, { cx: 400, cy: -1500, z: .09, rot: -18, tilt: 52 }); AG.map.redraw(); }); await sleep(500); await calm();
   q = await onScreen('angkor-wat'); await tap(q[0], q[1] - 8); await sleep(500); await calm();
   const card = () => p.evaluate(() => { const c = document.querySelector('#mapcard'); return c.hidden ? null : { t: c.querySelector('h3').textContent, h: Math.round(c.getBoundingClientRect().height) }; });
   g = await card(); say('касание храма открывает карточку', g && g.t === 'Ангкор-Ват', JSON.stringify(g)); await p.screenshot({ path: shot(name) });
   q = await onScreen('angkor-wat'); await tap(q[0], q[1] - 8); await sleep(450); g = await p.evaluate(() => { const o = AG.state.open; AG.closeSheet(); return o; }); say('второе касание того же храма открывает описание', g === 'angkor-wat', JSON.stringify(g)); await sleep(300);
-  q = await button('#mapcard h3'); await move([q], line([q], [[q[0] - 90, q[1]]]), 6); await sleep(600); await calm(); g = await card(); say('карточка: в сторону — следующая остановка', g && g.t === 'Южные ворота', JSON.stringify(g));
+  q = await button('#mapcard h3'); await move([q], line([q], [[q[0] - 90, q[1]]]), 6); await sleep(600); await calm(); g = await card(); say('карточка: в сторону — следующая остановка', g && g.t === next.t, JSON.stringify(g));
   q = await button('#mapcard .btn.primary'); await tap(q[0], q[1]); g = await p.evaluate(() => ({ open: AG.state.open, title: (document.querySelector('#sheet .title') || {}).textContent, txt: Math.round((document.querySelector('#sheet .txt') || document.body).getBoundingClientRect().top) }));
-  say('«Описание» открывает полную карточку', g.open === 'south-gate', JSON.stringify(g));
+  say('«Описание» открывает полную карточку', g.open === next.id, JSON.stringify(g));
   await p.evaluate(() => AG.closeSheet()); await sleep(300); q = await button('#mapcard h3'); await move([q], line([q], [[q[0], q[1] + 60]]), 6); g = await card(); say('карточка: вниз — закрыть', !g, JSON.stringify(g)); await sleep(400);   /* кнопки плавно опускаются на место */
 
   q = await button('#z-layer'); await tap(q[0], q[1]); await sleep(900); await calm(); w = await view(); say('переключение на план', w.layer === 'plan' && w.rot === 0 && w.tilt === 0, JSON.stringify(w));

@@ -122,7 +122,7 @@ out = {"temples": [objs[i] for i in ids], "timeline": tl, "routes": routes, "che
 js = "/* Данные путеводителя по Ангкору. Файл собран скриптом из текстов и координат OpenStreetMap. */\nwindow.ANGKOR = " + json.dumps(out, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c") + ";\n"
 open("../../data.js", "w", encoding="utf-8").write(js)
 json.dump({"objects": [{"id": o["id"], "lat": o["lat"], "lon": o["lon"], "r": o.get("r", 100)} for o in out["temples"]],
-           "routes": [{"id": r["id"], "stops": [{k: s.get(k) for k in ("id", "label", "in") if k != "in" or k in s} for s in r["stops"]]} for r in routes]}, open("../map/objects.json", "w"), ensure_ascii=False)
+           "routes": [{"id": r["id"], "stops": [{k: s.get(k) for k in ("id", "label", "in", "out") if k in ("id", "label") or k in s} for s in r["stops"]]} for r in routes]}, open("../map/objects.json", "w"), ensure_ascii=False)
 tot = sum(words(o) for o in out["temples"])
 print("объектов %d, из субагентов %d, слов в «Подробно» %d, data.js %d КБ" % (len(out["temples"]), len(report), tot, len(js.encode("utf-8")) // 1024))
 for r in report: print("   %-26s %5d слов %3d пунктов" % r)

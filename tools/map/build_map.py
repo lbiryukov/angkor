@@ -225,10 +225,10 @@ routes_out = {}
 for r in obj['routes']:
     pts_seq = []
     for s in r['stops']:
-        if s['id'] and s['id'] in OBJ: pts_seq.append((s['id'], OBJ[s['id']][0], OBJ[s['id']][1], s.get('in')))
-        elif s['label'] and 'Сием-Рип' in s['label']: pts_seq.append((None, TOWN[0], TOWN[1], None))
+        if s['id'] and s['id'] in OBJ: pts_seq.append((s['id'], OBJ[s['id']][0], OBJ[s['id']][1], s.get('in'), s.get('out')))
+        elif s['label'] and 'Сием-Рип' in s['label']: pts_seq.append((None, TOWN[0], TOWN[1], None, None))
     legs = []; total = 0
-    for (ida, ax, ay, _), (idb, bx, by, gate) in zip(pts_seq, pts_seq[1:]):   # gate: вход, к которому подъезжаем, если это не обычный подъезд
+    for (ida, ax, ay, _, leave), (idb, bx, by, gate, _) in zip(pts_seq, pts_seq[1:]):   # gate: вход, к которому подъезжаем, leave: выход, где ждёт водитель, если это не обычный подъезд
         if not (on_map(ax, ay) and on_map(bx, by)):   # одна из точек за краем карты: линии нет, время берётся из плана (go)
             legs.append({'a': ida, 'b': idb, 'off': True}); continue
         straight = math.hypot(ax - bx, ay - by)
@@ -240,11 +240,11 @@ for r in obj['routes']:
             if not p or ln > 2.2 * straight + 150: line = [(ax, ay), (bx, by)]
             walk = True
         else:
-            qa = P(ACCESS[ida][1], ACCESS[ida][0]) if ida in ACCESS else (ax, ay); qb = P(gate[1], gate[0]) if gate else P(ACCESS[idb][1], ACCESS[idb][0]) if idb in ACCESS else (bx, by)
+            qa = P(leave[1], leave[0]) if leave else P(ACCESS[ida][1], ACCESS[ida][0]) if ida in ACCESS else (ax, ay); qb = P(gate[1], gate[0]) if gate else P(ACCESS[idb][1], ACCESS[idb][0]) if idb in ACCESS else (bx, by)
             na, da = snap(*qa); nb, db = snap(*qb)
             p = path(na, nb) if na != nb else [na]
             if not p: print('NO PATH', r['id'], ida, idb); continue
-            line = [(ax, ay)] + ([qa] if ida in ACCESS else []) + [XY[n] for n in p] + ([qb] if gate or idb in ACCESS else []) + [(bx, by)]
+            line = [(ax, ay)] + ([qa] if leave or ida in ACCESS else []) + [XY[n] for n in p] + ([qb] if gate or idb in ACCESS else []) + [(bx, by)]
             walk = False
         km = sum(math.hypot(line[i][0] - line[i + 1][0], line[i][1] - line[i + 1][1]) for i in range(len(line) - 1)) / 1000
         total += km
