@@ -239,12 +239,11 @@
     if (rec && rec.spot) box.append(h('p', { class: 'small muted', text: 'Где это: ' + rec.spot }));
     if (rec && rec.what) box.append(h('p', { class: 'answer', text: rec.what }));
 
+    let top = null;
     if (subject) {
       const t = subject;
-      box.append(h('div', { class: 'hero', style: 'padding-bottom:10px' },
-        h('div', { class: 'eyebrow', text: [AG.GROUPS[t.group], t.style ? 'стиль ' + t.style : null].filter(Boolean).join(' · ') }),
-        h('h2', { class: 'title', style: 'font-size:28px', text: t.name }),
-        h('div', { class: 'latin', text: [t.built, t.kingName].filter(Boolean).join(' · ') })),
+      top = AG.heading(t, 'h2', s.turned === t.id); s.turned = t.id;
+      box.append(top.el,
         h('div', { class: 'txt' }, h('p', { text: t.s }), h('p', { text: t.m })),
         h('div', { class: 'row-btns' },
           h('button', { class: 'btn primary', type: 'button', onclick: () => AG.openTemple(t.id) }, 'Открыть карточку'),
@@ -265,6 +264,7 @@
     }
     box.append(h('div', { class: 'row-btns' }, h('button', { class: 'btn primary', type: 'button', onclick: again }, 'Снять ещё')));
     res.append(h('div', { class: 'grab' }), box);
+    if (top) top.start();
     AG.refreshVoice();
   }
 

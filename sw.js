@@ -1,6 +1,6 @@
 /* Офлайн-кэш для самостоятельной версии (вне Claude). */
-const CACHE = 'angkor-v3', MODEL = 'angkor-model-v1';
-const CORE = ['./', 'index.html', 'data.js', 'mapdata.js', 'app.js', 'mapview.js', 'camera.js', 'model/head.json', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
+const CACHE = 'angkor-v4', MODEL = 'angkor-model-v1';
+const CORE = ['./', 'index.html', 'data.js', 'mapdata.js', 'app.js', 'models.js', 'map3d.js', 'mapview.js', 'camera.js', 'model/head.json', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== MODEL).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
