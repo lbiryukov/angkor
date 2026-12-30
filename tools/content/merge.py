@@ -1,11 +1,12 @@
 import os as _os; _os.chdir(_os.path.dirname(_os.path.abspath(__file__)))  # пути ниже считаются от папки скрипта
-"""Собирает data.js из исходных данных (base.json), текстов субагентов (out/*.json) и координат OSM."""
+"""Собирает data.js из исходных данных (base.json), текстов субагентов (out/*.json), важности пунктов (ranks.json) и координат OSM."""
 import json, glob, os, re, sys, math
 import patches
 base = json.load(open("base.json", encoding="utf-8"))
 patches.verified(base, "_base")
 cent = json.load(open("../map/osm_centroids.json", encoding="utf-8")) if os.path.exists("../map/osm_centroids.json") else {}
 spots = json.load(open("spots.json", encoding="utf-8"))
+ranks = json.load(open("ranks.json", encoding="utf-8"))
 details = json.load(open("../train/details.json", encoding="utf-8"))
 objs = {t["id"]: t for t in base["temples"]}
 order = [t["id"] for t in base["temples"]]
@@ -34,7 +35,18 @@ def place(o):
         if parts: p["s"] = parts
         else: nowhere.append((o["id"], p["t"]))
     for t in left: print("  МЕСТО НЕ ЛЕГЛО: в %s нет пункта «%s»" % (o["id"], t))
-report = []; bad = []; nowhere = []
+def weigh(o):
+    """Важность пункта из ranks.json: поле r — 1 главное, 3 можно пропустить (без поля — стоит посмотреть), поле y — почему можно пропустить."""
+    left = dict(ranks.get(o["id"], {}))
+    for p in o["pts"]:
+        r, why = left.pop(p["t"], (0, ""))
+        if r not in (1, 2, 3): unranked.append((o["id"], p["t"])); continue
+        if r != 2: p["r"] = r
+        if r == 3:
+            if not why: print("  ВАЖНОСТЬ БЕЗ ПРИЧИНЫ: %s — %s" % (o["id"], p["t"]))
+            p["y"] = why
+    for t in left: print("  ВАЖНОСТЬ НЕ ЛЕГЛА: в %s нет пункта «%s»" % (o["id"], t))
+report = []; bad = []; nowhere = []; unranked = []
 for fn in sorted(glob.glob("out/*.json")):
     try: o = json.load(open(fn, encoding="utf-8"))
     except Exception as e: bad.append((fn, "не парсится: %s" % e)); continue
@@ -53,7 +65,7 @@ for fn in sorted(glob.glob("out/*.json")):
     if unc: o["unc"] = unc[:8]
     o["l"] = [x if isinstance(x, str) else {"h": x.get("h", ""), "p": [p for p in x.get("p", []) if p]} for x in o["l"]]
     o["pts"] = [{"t": p.get("t", ""), "w": p.get("w", ""), "d": p.get("d", "")} for p in o.get("pts", []) if p.get("t")]
-    place(o)
+    place(o); weigh(o)
     o["tips"] = [x for x in o.get("tips", []) if x]
     o["sources"] = [{"title": s.get("title", ""), "url": s.get("url", "")} for s in o.get("sources", []) if isinstance(s, dict) and str(s.get("url", "")).startswith("https://")][:8]
     o.setdefault("kind", "temple"); o.setdefault("parent", None); o.setdefault("dur", 20); o.setdefault("r", 100)
@@ -117,7 +129,11 @@ for r in report: print("   %-26s %5d слов %3d пунктов" % r)
 for b in bad: print("  ОТКЛОНЁН", b)
 for i in spots:
     if i not in objs: print("  МЕСТО НЕ ЛЕГЛО: нет объекта", i)
+for i in ranks:
+    if i not in objs: print("  ВАЖНОСТЬ НЕ ЛЕГЛА: нет объекта", i)
 total = sum(len(o["pts"]) for o in out["temples"]); rough = sum(1 for o in out["temples"] for p in o["pts"] if p.get("s") and p["s"][0].get("a"))
 print("пунктов «Что смотреть» %d, с местом на карте %d (из них примерно %d), без места %d" % (total, total - len(nowhere), rough, len(nowhere)))
 for i, t in nowhere: print("   без места: %s — %s" % (i, t))
+print("важность: главное %d, стоит посмотреть %d, можно пропустить %d, без оценки %d" % (*(sum(1 for o in out["temples"] for p in o["pts"] if p.get("r", 2) == r) - (len(unranked) if r == 2 else 0) for r in (1, 2, 3)), len(unranked)))
+for i, t in unranked: print("   без оценки: %s — %s" % (i, t))
 print("камера знает пунктов: %d" % sum(1 for o in out["temples"] for p in o["pts"] if p.get("k")))

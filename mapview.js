@@ -233,13 +233,13 @@
   const spacing = v => { if ('letterSpacing' in ctx) ctx.letterSpacing = v; };
   const FONT = '"Golos Text", system-ui, sans-serif';
   const foot = () => [0, H - (docked() ? lift : 4) - 20, 290, H];   /* ряд с копирайтом и линейкой */
-  function badge(x, y, r, txt, color, o) {                    /* o — метка детали: { ink, line, dash, px } вместо сплошного кружка */
-    ctx.font = '600 ' + (o && o.px || 11.5) + 'px ' + FONT; spacing('0px'); const w = Math.max(2 * r, ctx.measureText(txt).width + 12);
-    ctx.beginPath(); if (w <= 2 * r + 0.5) ctx.arc(x, y, r, 0, 7); else { ctx.moveTo(x - w / 2 + r, y - r); ctx.arcTo(x + w / 2, y - r, x + w / 2, y + r, r); ctx.arcTo(x + w / 2, y + r, x - w / 2, y + r, r); ctx.arcTo(x - w / 2, y + r, x - w / 2, y - r, r); ctx.arcTo(x - w / 2, y - r, x + w / 2, y - r, r); ctx.closePath(); }
-    if (o && o.line) { ctx.lineWidth = 5; ctx.strokeStyle = pal.halo; ctx.stroke(); }
-    ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = o && o.line || pal.surface; if (o && o.dash) ctx.setLineDash([3.2, 2.6]); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = o && o.ink || pal.accentInk; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y + 0.5); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    return [x - w / 2, y - r, x + w / 2, y + r];
+  const pill = (x, y, w, r) => { ctx.beginPath(); if (w <= r + 0.25) ctx.arc(x, y, r, 0, 7); else { ctx.arc(x + w - r, y, r, -Math.PI / 2, Math.PI / 2); ctx.arc(x - w + r, y, r, Math.PI / 2, -Math.PI / 2); ctx.closePath(); } };   /* w — половина ширины */
+  const digits = (txt, x, y, color) => { ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y + 0.5); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; };
+  /* номер на сплошной подложке: остановка маршрута — квадрат, чтобы не путать с метками деталей; px — кружок выбранной детали */
+  function badge(x, y, r, txt, color, px) {
+    ctx.font = '600 ' + (px || 11.5) + 'px ' + FONT; spacing('0px'); const w = Math.max(r, ctx.measureText(txt).width / 2 + 6);
+    if (px || !ctx.roundRect) pill(x, y, w, r); else { ctx.beginPath(); ctx.roundRect(x - w, y - r, 2 * w, 2 * r, r * 0.52); } ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = pal.surface; ctx.stroke(); digits(txt, x, y, pal.accentInk);
+    return [x - w, y - r, x + w, y + r];
   }
   function drawMarks() {
     const z = view.z, placed = [foot()], stops = routeStops(), king = state.king, B = beat([view.cx, view.cy, view.z, W, H].join());
@@ -289,7 +289,7 @@
     });
     ctx.globalAlpha = 1; drawGeo(placed); if (drawPins(P, placed, B)) retext();
   }
-  function halo(txt, x, y, color, back) { ctx.lineJoin = 'round'; ctx.textAlign = 'left'; ctx.lineWidth = 3.6; ctx.strokeStyle = back; ctx.strokeText(txt, x, y); ctx.fillStyle = color; ctx.fillText(txt, x, y); }
+  function halo(txt, x, y, color, back, wide) { ctx.lineJoin = 'round'; ctx.textAlign = 'left'; ctx.lineWidth = wide || 3.6; ctx.strokeStyle = back; ctx.strokeText(txt, x, y); ctx.fillStyle = color; ctx.fillText(txt, x, y); }
   function drawGeo(placed) {
     GEO.forEach(gl => {
       const p = [sx(gl.x), sy(gl.y)]; if (p[0] < -80 || p[0] > W + 80 || p[1] < -20 || p[1] > H + 20 || view.z < (gl.minZ || 0)) return;
@@ -349,9 +349,10 @@
   }
   const PIN = [[0, 0], [0, -15], [0, 13], [1, 0], [-1, 0], [0, -27], [0, 25], [1, -14], [-1, -14], [1, 14], [-1, 14], [0, -40], [0, 38]];
   function drop(t, now) { if (!t || !t.on) return; t.on = false; t.off = now; if (t.a > 0) t.old.push({ spot: t.spot, dx: t.dx, a: t.a }); t.a = 0; }
+  const same = (a, b) => a === b || (a < 8 && b < 8 && a % 4 === b % 4);   /* 4–7 — те же стороны, но поверх соседней модели; 8–11 — углы у меток деталей */
   function seat(t, spot, dx) {
-    if (t.on && t.spot % 4 === spot % 4) { t.spot = spot; t.to = dx; t.z = view.z; return; }
-    if (t.on) drop(t, -1e9); const k = t.old.findIndex(o => o.spot % 4 === spot % 4), was = k < 0 ? null : t.old.splice(k, 1)[0];
+    if (t.on && same(t.spot, spot)) { t.spot = spot; t.to = dx; t.z = view.z; return; }
+    if (t.on) drop(t, -1e9); const k = t.old.findIndex(o => same(o.spot, spot)), was = k < 0 ? null : t.old.splice(k, 1)[0];
     Object.assign(t, { on: true, spot, to: dx, dx: was ? was.dx : dx, a: was ? was.a : 0, z: view.z });
   }
   /* один шаг проявления; true — ещё не закончили */
@@ -461,7 +462,11 @@
 
   /* ---------- детали храма: пункты «Что смотреть» ----------
      Видны, когда место занимает почти весь экран, а если ты рядом по геопозиции или отметке — и при меньшем увеличении.
-     Номера те же, что в карточке. Барельефы — линии по ходу обхода, пунктирный кружок — место примерное. */
+     Номера те же, что в карточке. Барельефы — линии по ходу обхода, пунктирный кружок — место примерное.
+     Важность видна сразу. Главное — сплошной кружок в кольце, его метка и название встают первыми. Стоит посмотреть — тонкий контур. Что можно пропустить — мелкое и серое,
+     встаёт последним и только на свободное место. Менее важное прячется под более важным и выходит, когда карту приблизят.
+     LV: r — радиус метки, px и w — кегль и жирность номера, dot — радиус у второй и следующих частей пункта, nm и nw — кегль и жирность названия, way — толщина линии рельефа. */
+  const LV = { 1: { r: 10.2, px: 10, w: 600, dot: 7.6, nm: 11, nw: 500, way: 3.2 }, 2: { r: 8.2, px: 9.5, w: 500, dot: 6.6, nm: 10.5, nw: 400, way: 2.2 }, 3: { r: 6.8, px: 8.5, w: 400, dot: 5.8, nm: 10, nw: 400, way: 1.4 } }, SEL = 11.5;
   const DET = new Map(), med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
   function middle(g) {                               /* середина ломаной по длине */
     let L = 0; for (let i = 2; i < g.length; i += 2) L += Math.hypot(g[i] - g[i - 2], g[i + 1] - g[i - 1]); let t = L / 2;
@@ -474,14 +479,14 @@
     (t.pts || []).forEach((p, n) => {
       if (!p.s) return;
       const parts = p.s.map(q => { for (let i = 0; i < q.g.length; i += 2) { b[0] = Math.min(b[0], q.g[i]); b[2] = Math.max(b[2], q.g[i]); b[1] = Math.min(b[1], q.g[i + 1]); b[3] = Math.max(b[3], q.g[i + 1]); } return Object.assign({ q, h: [0, 0] }, middle(q.g)); });
-      list.push({ n, p, parts });
+      list.push({ n, p, parts, v: AG.lv(p) });
     });
     const at = m && m.at ? m.at : [X(t.lon), Y(t.lat)], body = m && !m.flat && !t.geo ? m.size : 0; let mid = at, size = Math.max(40, body), all = 0;
     if (list.length) {
       const c = [0, 1].map(k => med(list.map(o => o.parts[0].m[k]))), far = list.map(o => Math.hypot(o.parts[0].m[0] - c[0], o.parts[0].m[1] - c[1])).sort((x, y) => x - y), span = Math.max(b[2] - b[0], b[3] - b[1]), most = 2 * far[Math.floor((list.length - 1) * 0.65)], core = t.geo ? span : Math.min(250, most); if (most > 600) all = span;
       if (core > size) { size = core; mid = t.geo ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : c; }
     }
-    const r = body / 2, pad = Math.max(14, size * 0.18), box = [Math.min(b[0], at[0] - r) - pad, Math.min(b[1], at[1] - r) - pad, Math.max(b[2], at[0] + r) + pad, Math.max(b[3], at[1] + r) + pad], d = { id, t, list, size, mid, box, all, roofs: false };   /* all — размах места, разбросанного на километры: по просьбе показываем его целиком */
+    const r = body / 2, pad = Math.max(14, size * 0.18), box = [Math.min(b[0], at[0] - r) - pad, Math.min(b[1], at[1] - r) - pad, Math.max(b[2], at[0] + r) + pad, Math.max(b[3], at[1] + r) + pad], d = { id, t, list, at, size, mid, box, all, roofs: false };   /* all — размах места, разбросанного на километры: по просьбе показываем его целиком */
     DET.set(id, d); return d;
   }
   /* высоты крыш под метками; модель для этого собирается один раз, поэтому только перед первым показом */
@@ -510,109 +515,128 @@
   }
   const smooth = (a, b, v) => { const t = cl((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
   const nums = s => (s.length === 1 ? String(s[0]) : s[s.length - 1] - s[0] === s.length - 1 && s.length > 2 ? s[0] + '–' + s[s.length - 1] : s.length < 4 ? s.join('·') : s[0] + '…' + s[s.length - 1]);
-  const wide = txt => Math.max(10.5, 5.5 + 3.5 * txt.length);
-  /* Метки помнят себя, как подписи храмов: ключ → то же, что в tags, и чья это метка: kind — вид, id — место, ns — номера пунктов, i — часть пункта, k — насколько проявлено место.
+  /* место метки: p — { ns — номера пунктов, i — часть пункта, v — важность, x, y } */
+  const textOf = p => nums(p.ns.map(n => n + 1)), half = p => { const s = LV[p.v]; return p.i ? s.dot : Math.max(s.r, s.r * 0.45 + s.px * 0.31 * textOf(p).length); };
+  const boxOf = p => { const w = half(p) + 1, r = (p.i ? LV[p.v].dot : LV[p.v].r) + 1; return [p.x - w, p.y - r, p.x + w, p.y + r]; };
+  /* Метки помнят себя, как подписи храмов: ключ → то же, что в tags, и чья это метка: kind — вид, id — место, ns — номера пунктов, i — часть пункта, v — важность, k — насколько проявлено место.
      Появляются и гаснут плавно; слипшиеся расходятся позже, чем сошлись; название в движении остаётся на своей стороне метки. */
   const notes = new Map();
   function note(key, spot, now, who, dx) { let t = notes.get(key); if (!t) notes.set(key, t = { on: false, old: [], a: 0, off: -1e9 }); seat(t, spot, dx || 0); return Object.assign(t, who, { seen: now }); }
-  /* раскладка: at(x, y, d, высоты) → точка экрана. Места меток сразу занимаем, чтобы на них не легли названия храмов */
+  /* раскладка: at(x, y, d, высоты) → точка экрана. Места меток сразу занимаем, чтобы на них не легли названия храмов. low — то, что встанет последним: можно пропустить и вторые части пунктов */
   function layPins(at, placed, B) {
-    const L = whose(), sel = state.pt, now = B.now, out = { at, d: L && L.d, k: L ? L.a : 0, pins: [], sel: null, bars: new Set() };
+    const L = whose(), sel = state.pt, now = B.now, out = { at, d: L && L.d, k: L ? L.a : 0, pins: [], low: [], sel: null, bars: new Set() };
     const put = (d, q) => { const s = at(q.m[0], q.m[1], d, q.h); return s && s[0] > -60 && s[0] < W + 60 && s[1] > -40 && s[1] < H + 40 ? s : null; };
     if (sel) {
       const d = det(sel.id), o = d.list.find(v => v.n === sel.n); roofs(d);
-      if (o) { out.sel = { d, o, at: o.parts.map(q => put(d, q)) }; out.sel.at.forEach((s, i) => { if (!s) return; const r = i ? 9 : 14, l = reach(o.parts[i].q, s); placed.push([s[0] - r, s[1] - r, s[0] + r, s[1] + r]); if (l) placed.push([Math.min(l[0][0], l[1][0]) - 4, Math.min(l[0][1], l[1][1]) - 4, Math.max(l[0][0], l[1][0]) + 4, Math.max(l[0][1], l[1][1]) + 4]); }); }
+      if (o) { out.sel = { d, o, at: o.parts.map(q => put(d, q)) }; out.sel.at.forEach((s, i) => { if (!s) return; const r = i ? 8 : SEL + 1, l = reach(o.parts[i].q, s); placed.push([s[0] - r, s[1] - r, s[0] + r, s[1] + r]); if (l) placed.push([Math.min(l[0][0], l[1][0]) - 4, Math.min(l[0][1], l[1][1]) - 4, Math.max(l[0][0], l[1][0]) + 4, Math.max(l[0][1], l[1][1]) + 4]); }); }
     }
     if (!L) return out;
-    roofs(L.d); const id = L.d.id, k = L.a, small = [], P = out.pins, kin = {}; note('way:' + id, 0, now, { kind: 'way', id, k });
+    roofs(L.d); const id = L.d.id, k = L.a, P = [], kin = {}, first = out.sel && out.sel.at[0]; note('way:' + id, 0, now, { kind: 'way', id, k });
     L.d.list.forEach(o => {
       if ((sel && sel.id === id && sel.n === o.n) || (o.p.o && !L.mine)) return;   /* пункт города, который сам отдельное место, нумеруем только по просьбе */
-      o.parts.forEach((q, i) => { const s = put(L.d, q); if (!s) return; if (i) small.push({ n: o.n, i, x: s[0], y: s[1] }); else P.push({ ns: [o.n], x: s[0], y: s[1], a: q.q.a, o }); });
+      o.parts.forEach((q, i) => { const s = put(L.d, q); if (s && !(first && Math.hypot(s[0] - first[0], s[1] - first[1]) < SEL + 2)) (i ? out.low : P).push({ ns: [o.n], i, v: o.v, x: s[0], y: s[1], a: q.q.a, o, m: q.m }); });   /* из-под выбранной метки соседние не выглядывают */
     });
-    /* метки, которым тесно, слипаются в «8–11»; нажатие приближает к ним */
-    notes.forEach((t, key) => { if (t.on && t.kind === 'pin' && t.id === id && t.ns.length > 1) t.ns.forEach(n => { kin[n] = key; }); });
-    const w = p => wide(nums(p.ns.map(n => n + 1)));
-    for (let k = 0; k < P.length; k++) for (let j = k + 1; j < P.length; j++) {
-      const a = P[k], b = P[j], own = kin[a.ns[0]] && a.ns.concat(b.ns).every(n => kin[n] === kin[a.ns[0]]) ? 1.35 : 1; if (Math.abs(a.x - b.x) > (w(a) + w(b) - 1) * own || Math.abs(a.y - b.y) > 20 * own) continue;
-      const n = a.ns.length, m = b.ns.length; P[k] = { ns: a.ns.concat(b.ns).sort((x, y) => x - y), x: (a.x * n + b.x * m) / (n + m), y: (a.y * n + b.y * m) / (n + m), a: a.a && b.a }; P.splice(j, 1); k = -1; break;
+    notes.forEach((t, key) => { if (t.on && t.kind === 'pin' && t.id === id) t.ns.forEach(n => { kin[n] = key; }); });
+    /* слипаются метки одной важности, которым тесно, — в «8–11», нажатие приближает к ним. Стоящие в одной точке не разойдутся никогда, поэтому они вместе при любой важности: вид и название — от главной */
+    const join = (a, b) => { const n = a.ns.length, m = b.ns.length; return { ns: a.ns.concat(b.ns).sort((x, y) => x - y), i: 0, v: Math.min(a.v, b.v), x: (a.x * n + b.x * m) / (n + m), y: (a.y * n + b.y * m) / (n + m), a: a.a && b.a, o: a.v === b.v ? null : (a.v < b.v ? a : b).o, m: a.m }; };
+    const merge = (Q, near) => { for (let i = 0; i < Q.length; i++) for (let j = i + 1; j < Q.length; j++) if (near(Q[i], Q[j])) { Q[i] = join(Q[i], Q[j]); Q.splice(j, 1); i = -1; break; } return Q; };
+    const tight = (a, b) => { const own = kin[a.ns[0]] && a.ns.concat(b.ns).every(n => kin[n] === kin[a.ns[0]]) ? 1.35 : 1; return Math.abs(a.x - b.x) <= (half(a) + half(b)) * own && Math.abs(a.y - b.y) <= (2 * LV[a.v].r - 1) * own; };
+    const set = p => { placed.push(p.b = boxOf(p)); out.pins.push(p); note('pin:' + id + ':' + p.ns.join(), 0, now, { kind: 'pin', id, ns: p.ns, i: 0, v: p.v, k, txt: textOf(p), dash: p.a }); };
+    merge(P, (a, b) => Math.hypot(a.m[0] - b.m[0], a.m[1] - b.m[1]) * ZMAX < 24); out.low.push(...P.filter(p => p.v === 3));
+    merge(P.filter(p => p.v === 1), tight).forEach(set);
+    const top = out.pins.map(p => p.b), room = p => { const on = p.ns.every(n => kin[n]), t = notes.get('pin:' + id + ':' + p.ns.join()); return !clash(top, grow(boxOf(p), on ? -HOLD : B.moving ? GAP : 0)) && (on || !B.moving || !t || now - t.off > WAIT); };
+    let Q = P.filter(p => p.v === 2 && room(p)), C;
+    for (;;) {                                       /* слипшиеся съехали на главную метку — убираем из них ближнюю к ней */
+      C = merge(Q.slice(), tight); const bad = C.find(p => p.ns.length > 1 && !room(p)), b = bad && top.find(b => clash([b], grow(boxOf(bad), GAP))); if (!b) break;
+      const far = p => Math.hypot(p.x - (b[0] + b[2]) / 2, p.y - (b[1] + b[3]) / 2), out1 = Q.filter(p => bad.ns.includes(p.ns[0])).sort((x, y) => far(x) - far(y))[0]; Q = Q.filter(p => p !== out1);
     }
-    P.forEach(p => { const txt = nums(p.ns.map(n => n + 1)), r = wide(txt); placed.push(p.b = [p.x - r - 1, p.y - 11.5, p.x + r + 1, p.y + 11.5]); note('pin:' + id + ':' + p.ns.join(), 0, now, { kind: 'pin', id, ns: p.ns, i: 0, k, txt, dash: p.a }); });
-    /* остальные части того же пункта — мельче, если рядом свободно */
-    small.forEach(p => {
-      const key = 'dot:' + id + ':' + p.n + ':' + p.i, t = notes.get(key), b = [p.x - 8, p.y - 8, p.x + 8, p.y + 8], stay = t && t.on; if (clash(placed, grow(b, stay ? -HOLD : B.moving ? GAP : 0)) || (B.moving && !stay && t && now - t.off < WAIT)) return;
-      placed.push(b); note(key, 0, now, { kind: 'dot', id, ns: [p.n], i: p.i, k, txt: String(p.n + 1), dash: L.d.list.find(o => o.n === p.n).parts[p.i].q.a });
-    });
+    C.forEach(set);
     /* линии рельефов: названия храмов на них не ложатся, а меткам и названиям деталей они не мешают */
     L.d.list.forEach(o => o.parts.forEach(q => { const p = q.L && trail(at, L.d, q); if (p) for (let i = 1; i < p.length; i++) { const [x, y] = p[i - 1], dx = p[i][0] - x, dy = p[i][1] - y, n = Math.min(200, Math.ceil(Math.hypot(dx, dy) / 12)); for (let j = 0; j <= n; j++) { const u = x + dx * j / (n || 1), v = y + dy * j / (n || 1); if (u > -200 && u < W + 200 && v > -40 && v < H + 40) out.bars.add([u - 4, v - 4, u + 4, v + 4]); } } }));
     placed.push(...out.bars); return out;
   }
+  /* что можно пропустить и вторые части пунктов: только там, где после более важного осталось место */
+  function layLow(P, v, placed, B) {
+    const id = P.d.id; P.low.filter(p => p.v === v).sort((a, b) => a.i - b.i || a.ns[0] - b.ns[0]).forEach(p => {
+      const key = (p.i ? 'dot:' : 'pin:') + id + ':' + p.ns.join() + (p.i ? ':' + p.i : ''), t = notes.get(key), stay = t && t.on, b = boxOf(p); if (clash(placed, grow(b, stay ? -HOLD : B.moving ? GAP : 0)) || (B.moving && !stay && t && B.now - t.off < WAIT)) return;
+      placed.push(p.b = b); note(key, 0, B.now, { kind: p.i ? 'dot' : 'pin', id, ns: p.ns, i: p.i, v: p.v, k: P.k, txt: textOf(p), dash: p.a });
+    });
+  }
   /* линия пункта на экране; если часть её за камерой — ничего */
   function trail(at, d, q) { const w = q.way || [...Array(q.q.g.length / 2)].map((_, i) => [q.q.g[2 * i], q.q.g[2 * i + 1]]), p = w.map(v => at(v[0], v[1], d, q.h)); return p.every(Boolean) ? p : null; }
-  const wraps = new Map();
-  function wrap(txt) {                               /* название в одну-две строки */
-    let r = wraps.get(txt); if (r) return r; const L = ['']; txt.split(' ').forEach(v => { const k = L.length - 1, s = L[k] ? L[k] + ' ' + v : v; if (L[k] && ctx.measureText(s).width > 124) L.push(v); else L[k] = s; });
-    if (L.length > 2) { L.length = 2; L[1] += '…'; } r = { L, w: Math.max(...L.map(s => ctx.measureText(s).width)) }; wraps.set(txt, r); return r;
+  const nameFont = v => { ctx.font = LV[v].nw + ' ' + LV[v].nm + 'px ' + FONT; spacing('0px'); }, wraps = new Map();
+  function wrap(txt, v) {                            /* название в одну-две строки */
+    const key = v + txt, most = LV[v].nm * 10.8; let r = wraps.get(key); if (r) return r; nameFont(v); const L = ['']; txt.split(' ').forEach(w => { const k = L.length - 1, s = L[k] ? L[k] + ' ' + w : w; if (L[k] && ctx.measureText(s).width > most) L.push(w); else L[k] = s; });
+    if (L.length > 2) { L.length = 2; L[1] = L[1].replace(/[\s,:;.—-]+$/, '') + '…'; } const ws = L.map(s => ctx.measureText(s).width); r = { L, ws, v, w: Math.max(...ws), h: LV[v].nm + 1.5 }; wraps.set(key, r); return r;
   }
-  function drawWay(at, d, q, on) {
-    const p = q.L ? trail(at, d, q) : null; if (!p) return;
+  function drawWay(at, d, q, v, on) {
+    const p = q.L ? trail(at, d, q) : null, w = on ? 4.6 : LV[v].way; if (!p) return;
     ctx.lineJoin = ctx.lineCap = 'round'; const go = () => { ctx.beginPath(); p.forEach((s, i) => (i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]))); };
-    go(); ctx.lineWidth = on ? 9 : 7; ctx.strokeStyle = pal.halo; ctx.stroke(); go(); ctx.lineWidth = on ? 6 : 4; ctx.strokeStyle = pal.accent; if (q.q.a) ctx.setLineDash([7, 7]); ctx.stroke(); ctx.setLineDash([]);
+    go(); ctx.lineWidth = w + 2.4; ctx.strokeStyle = pal.halo; ctx.stroke(); go(); ctx.lineWidth = w; ctx.strokeStyle = v === 3 && !on ? pal.muted : pal.accent; if (q.q.a) ctx.setLineDash([6, 6]); ctx.stroke(); ctx.setLineDash([]); if (w < 3) return;
     /* стрелки: в какую сторону идти вдоль рельефа */
-    let run = 0, next = 16; ctx.lineWidth = 1.6; ctx.strokeStyle = pal.surface;
+    let run = 0, next = 16; ctx.lineWidth = 1.3; ctx.strokeStyle = pal.surface;
     for (let i = 1; i < p.length; i++) {
-      const dx = p[i][0] - p[i - 1][0], dy = p[i][1] - p[i - 1][1], l = Math.hypot(dx, dy); if (l < 0.5) continue; const u = dx / l, v = dy / l, r = on ? 3 : 2.2;
-      while (next <= run + l) { const t = next - run, x = p[i - 1][0] + u * t, y = p[i - 1][1] + v * t; ctx.beginPath(); ctx.moveTo(x - u * r - v * r, y - v * r + u * r); ctx.lineTo(x + u * r * 0.5, y + v * r * 0.5); ctx.lineTo(x - u * r + v * r, y - v * r - u * r); ctx.stroke(); next += 26; } run += l;
+      const dx = p[i][0] - p[i - 1][0], dy = p[i][1] - p[i - 1][1], l = Math.hypot(dx, dy); if (l < 0.5) continue; const u = dx / l, g = dy / l, r = on ? 2.4 : 1.8;
+      while (next <= run + l) { const t = next - run, x = p[i - 1][0] + u * t, y = p[i - 1][1] + g * t; ctx.beginPath(); ctx.moveTo(x - u * r - g * r, y - g * r + u * r); ctx.lineTo(x + u * r * 0.5, y + g * r * 0.5); ctx.lineTo(x - u * r + g * r, y - g * r - u * r); ctx.stroke(); next += 26; } run += l;
     }
   }
-  /* место названия у метки: справа, слева, снизу, сверху */
+  /* место названия у метки: справа, слева, снизу, сверху, потом по углам */
+  const SPOTS = [0, 1, 2, 3, 8, 9, 10, 11];
   function nameBox(k, x, y, s) {
-    const hh = k.L.length * 13, g = 15.5, p = [[x + g, y - hh / 2], [x - g - k.w, y - hh / 2], [x - k.w / 2, y + g - 1], [x - k.w / 2, y - g - hh + 1]][s];
-    return [p[0] - 3, p[1] - 1, p[0] + k.w + 3, p[1] + hh + 1];
+    const hh = k.L.length * k.h, g = LV[k.v].r + 4.5, e = g * 0.66, a = s < 2 ? x + (s ? -g - k.w : g) : s < 4 ? x - k.w / 2 : x + (s % 2 ? -e - k.w : e), b = s < 2 ? y - hh / 2 : s === 2 ? y + g - 1 : s === 3 ? y - g - hh + 1 : s < 10 ? y - e - hh : y + e;
+    return [a - 3, b + 1, a + k.w + 3, b + hh];
   }
-  const nameFont = () => { ctx.font = '500 11.5px ' + FONT; spacing('0px'); };
-  /* названия — одиночным меткам, начиная с ближних; новое встаёт там, где не потеснит уже стоящих */
-  function nameThem(P, placed, B) {
-    const id = P.d.id, { now, moving, ui } = B, near = hereIds().has(id) && AG.pos().src === 'gps' ? new Map(AG.nearPts(AG.pos(), 5000, id).map((q, i) => [q.n, i])) : null; nameFont();
-    const list = P.pins.filter(p => p.o && !p.o.p.o).sort((a, b) => (near ? near.get(a.ns[0]) - near.get(b.ns[0]) : a.ns[0] - b.ns[0])).map(p => { const key = 'name:' + id + ':' + p.ns[0], t = notes.get(key), k = wrap(p.o.p.t); return { p, k, key, t, b: t && t.on ? nameBox(k, p.x, p.y, t.spot) : null }; });
-    const later = new Set(list.filter(o => o.b));
+  /* названия — меткам списка pins, начиная с главных и ближних; новое встаёт там, где не потеснит уже стоящих, не прижмётся к чужой метке и не ляжет на линию рельефа */
+  function nameThem(P, pins, placed, B) {
+    const id = P.d.id, { now, moving, ui } = B, near = hereIds().has(id) && AG.pos().src === 'gps' ? new Map(AG.nearPts(AG.pos(), 5000, id).map((q, i) => [q.n, i])) : null, way = p => (near.has(p.o.n) ? near.get(p.o.n) : 99), order = p => (near ? (way(p) < 2 ? 0 : p.v) * 100 + way(p) : p.v * 100 + p.o.n);
+    const list = pins.filter(p => p.o && !p.o.p.o).sort((a, b) => order(a) - order(b)).map(p => { const key = 'name:' + id + ':' + p.o.n, t = notes.get(key), k = wrap(p.o.p.t, p.v); return { p, k, key, t, b: t && t.on ? nameBox(k, p.x, p.y, t.spot) : null }; });
+    const later = new Set(list.filter(o => o.b)), bars = [...P.bars], dots = P.pins.concat(P.low).map(p => ({ p, b: grow(p.b || boxOf(p), 5) }));
     list.forEach(o => {
       later.delete(o); const t = o.t, stay = t && t.on, box = s => nameBox(o.k, o.p.x, o.p.y, s), rest = placed.filter(b => b !== o.p.b); let s = -1;
       const fits = (s, m, under) => { const b = box(s), c = grow(b, m); return (under || (b[0] >= 4 && b[2] <= W - 4 && !clash(ui, c))) && !clash(rest, c); };
       if (stay && fits(t.spot, -HOLD, moving)) s = t.spot;
-      else if (!moving || !t || (!stay && now - t.off > WAIT)) for (const soft of [true, false]) if (s < 0) s = [0, 1, 2, 3].findIndex(v => fits(v, moving ? GAP : 0) && !(soft && [...later].some(q => clash([q.b], box(v)))));
-      if (s >= 0) { placed.push(box(s)); note(o.key, s, now, { kind: 'name', id, ns: o.p.ns, i: 0, k: P.k, txt: o.p.o.p.t }); }
+      else if (!moving || !t || (!stay && now - t.off > WAIT)) for (const soft of [2, 1, 0]) if (!(s >= 0)) s = SPOTS.find(v => fits(v, moving ? GAP : 1) && !(soft && [...later].some(q => clash([q.b], box(v)))) && !(soft > 1 && (clash(bars, box(v)) || dots.some(q => q.p !== o.p && clash([q.b], box(v))))));
+      if (s >= 0) { placed.push(box(s)); note(o.key, s, now, { kind: 'name', id, ns: [o.p.o.n], i: 0, v: o.p.v, at: o.p.ns, k: P.k, txt: o.p.o.p.t }); }
     });
   }
   /* плашка с названием выбранной детали: там, где закроет меньше соседних меток; рисуется последней */
   function plate(S, r, placed, B) {
-    const [x, y] = S.at[0], key = 'plate:' + S.d.id + ':' + S.o.n, g = r + 6, low = H - (docked() ? lift : 12); let txt = S.o.p.t; ctx.font = '600 12.5px ' + FONT; spacing('0px'); let w = ctx.measureText(txt).width;
+    const [x, y] = S.at[0], key = 'plate:' + S.d.id + ':' + S.o.n, g = r + 5, low = H - (docked() ? lift : 12); let txt = S.o.p.t; ctx.font = '500 11.5px ' + FONT; spacing('0px'); let w = ctx.measureText(txt).width;
     if (w > W - 90) { const c = txt.lastIndexOf(' ', Math.floor(txt.length * (W - 100) / w)); txt = txt.slice(0, c > 0 ? c : 24) + '…'; w = ctx.measureText(txt).width; }
     /* у края экрана плашка снизу и сверху сдвигается, чтобы читалась целиком; в движении сдвиг прежний */
-    const t = notes.get(key), left = x - w / 2, off = B.moving ? (t && t.on ? t.to : 0) : cl(left, 12, Math.max(12, W - 12 - w)) - left, at = [[left, y + g + 3], [left, y - g - 17], [x + g + 5, y - 6.5], [x - g - 5 - w, y - 6.5]], box = (i, dx) => [at[i][0] + dx - 7, at[i][1] - 4, at[i][0] + dx + w + 7, at[i][1] + 17], shift = i => (i < 2 ? off : 0);
+    const t = notes.get(key), left = x - w / 2, off = B.moving ? (t && t.on ? t.to : 0) : cl(left, 12, Math.max(12, W - 12 - w)) - left, at = [[left, y + g + 3], [left, y - g - 16], [x + g + 5, y - 6], [x - g - 5 - w, y - 6]], box = (i, dx) => [at[i][0] + dx - 6, at[i][1] - 3.5, at[i][0] + dx + w + 6, at[i][1] + 15.5], shift = i => (i < 2 ? off : 0);
     const cost = at.map((_, i) => { const b = box(i, shift(i)); return placed.reduce((n, a) => n + (clash([a], b) ? 1 : 0), i * 0.1) + (b[0] < 4 || b[2] > W - 4 || b[1] < 4 || b[3] > low || clash(B.ui, b) ? 50 : 0); }); let s = cost.indexOf(Math.min(...cost)); if (t && t.on && (B.moving || cost[t.spot] < cost[s] + 0.5)) s = t.spot;
     placed.push(box(s, shift(s))); note(key, s, B.now, { kind: 'plate', id: S.d.id, ns: [S.o.n], k: 1 }, shift(s));
-    return () => { const n = notes.get(key); (n.on ? [n] : []).concat(n.old).forEach(q => { const b = box(q.spot, q.dx); ctx.globalAlpha = q.a; ctx.font = '600 12.5px ' + FONT; spacing('0px'); ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(b[0], b[1], b[2] - b[0], b[3] - b[1], 6); else ctx.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]); ctx.fillStyle = pal.accent; ctx.fill(); ctx.fillStyle = pal.accentInk; ctx.textAlign = 'left'; ctx.fillText(txt, b[0] + 7, b[1] + 14.5); }); ctx.globalAlpha = 1; };
+    return () => { const n = notes.get(key); (n.on ? [n] : []).concat(n.old).forEach(q => { const b = box(q.spot, q.dx); ctx.globalAlpha = q.a; ctx.font = '500 11.5px ' + FONT; spacing('0px'); ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(b[0], b[1], b[2] - b[0], b[3] - b[1], 6); else ctx.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]); ctx.fillStyle = pal.accent; ctx.fill(); ctx.fillStyle = pal.accentInk; ctx.textAlign = 'left'; ctx.fillText(txt, b[0] + 6, b[1] + 13.3); }); ctx.globalAlpha = 1; };
+  }
+  /* метка детали. Главное — сплошной кружок в кольце, остальное — контур; пунктир — место примерное */
+  function mark(x, y, t) {
+    const s = LV[t.v], r = t.kind === 'dot' ? s.dot : s.r, ink = t.v === 3 ? pal.muted : pal.accent; ctx.font = s.w + ' ' + (t.kind === 'dot' ? s.px - 1 : s.px) + 'px ' + FONT; spacing('0px');
+    const w = Math.max(r, ctx.measureText(t.txt).width / 2 + r * 0.45); pill(x, y, w, r); ctx.lineWidth = 3.4; ctx.strokeStyle = pal.halo; ctx.stroke(); ctx.fillStyle = pal.surface; ctx.fill();
+    ctx.lineWidth = t.v === 3 ? 0.9 : 1.2; ctx.strokeStyle = ink; if (t.dash) ctx.setLineDash([2.6, 2.3]); ctx.stroke(); ctx.setLineDash([]); if (t.v === 1) { pill(x, y, w - 2, r - 2); ctx.fillStyle = ink; ctx.fill(); }
+    digits(t.txt, x, y, t.v === 1 ? pal.accentInk : ink); return [x - w, y - r, x + w, y + r];
   }
   /* рисуем метки; true — проявление ещё идёт, нужен следующий кадр */
   function drawPins(P, placed, B) {
     placed = placed.filter(b => !P.bars.has(b));
-    const S = P.sel, first = S && S.at[0], tag = first ? plate(S, 13, placed, B) : null, by = { way: [], dot: [], pin: [], name: [] }; let go = false; if (P.d) nameThem(P, placed, B);
+    const S = P.sel, first = S && S.at[0], tag = first ? plate(S, SEL, placed, B) : null, by = { way: [], dot: [], pin: [], name: [] }; let go = false;
+    if (P.d) { [1, 2, 3].forEach(v => { nameThem(P, P.pins.filter(p => p.v === v), placed, B); layLow(P, v, placed, B); }); if (view.z > need(P.d, false) * 1.5) nameThem(P, P.low.filter(p => p.b && !p.i), placed, B); }
     notes.forEach((t, key) => { if (t.seen !== B.now) drop(t, B.now); if (fade(t, B.dt)) go = true; if (!t.on && !t.old.length) { if (B.now - t.off > WAIT) notes.delete(key); } else if (by[t.kind]) by[t.kind].push(t); });
     /* где метка сейчас: гаснущие тоже едут вместе с храмом */
-    const spot = t => { const d = det(t.id), p = t.ns.map(n => d.list.find(o => o.n === n).parts[t.i]).map(q => P.at(q.m[0], q.m[1], d, q.h)); return p.every(Boolean) ? [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length] : null; };
-    const each = (t, f) => { const s = spot(t); if (s) (t.on ? [t] : []).concat(t.old).forEach(q => { ctx.globalAlpha = q.a * t.k; f(s, q.spot); }); return s; }, plain = { ink: pal.accent, line: pal.accent };
-    by.way.forEach(t => { const d = det(t.id); ctx.globalAlpha = (t.on ? t.a : t.old[0].a) * t.k; d.list.forEach(o => { if (!S || S.d !== d || S.o !== o) o.parts.forEach(q => drawWay(P.at, d, q, false)); }); });
-    by.dot.forEach(t => { let b; each(t, s => { b = badge(s[0], s[1], 7, t.txt, pal.surface, { ...plain, dash: t.dash, px: 9 }); }); if (t.on && b) shown.push({ pt: [t.id, t.ns[0]], hit: inBox(b, 6) }); });
-    by.pin.forEach(t => {
-      const c = each(t, s => badge(s[0], s[1], 10.5, t.txt, pal.surface, { ...plain, dash: t.dash })), r = wide(t.txt); if (!t.on || !c) return;
-      shown.push({ [t.ns.length > 1 ? 'pts' : 'pt']: [t.id, t.ns.length > 1 ? t.ns : t.ns[0]], hit: (x, y) => { const d = Math.hypot(Math.max(0, Math.abs(x - c[0]) - r + 10.5), y - c[1]); return d < 24 ? d / 100 : 9; }, xy: c });
+    const spot = t => { const d = det(t.id), p = (t.at || t.ns).map(n => d.list.find(o => o.n === n).parts[t.i]).map(q => P.at(q.m[0], q.m[1], d, q.h)); return p.every(Boolean) ? [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length] : null; };
+    const each = (t, f) => { const s = spot(t); if (s) (t.on ? [t] : []).concat(t.old).forEach(q => { ctx.globalAlpha = q.a * t.k; f(s, q.spot); }); return s; }, less = (a, b) => b.v - a.v;
+    by.way.forEach(t => { const d = det(t.id); ctx.globalAlpha = (t.on ? t.a : t.old[0].a) * t.k; d.list.slice().sort(less).forEach(o => { if (!S || S.d !== d || S.o !== o) o.parts.forEach(q => drawWay(P.at, d, q, o.v)); }); });
+    by.dot.sort(less).forEach(t => { let b; each(t, s => { b = mark(s[0], s[1], t); }); if (t.on && b) shown.push({ pt: [t.id, t.ns[0]], hit: inBox(b, 6) }); });
+    by.pin.sort(less).forEach(t => {
+      let r = 0; const c = each(t, s => { const b = mark(s[0], s[1], t); r = (b[2] - b[0] - b[3] + b[1]) / 2; }); if (!t.on || !c) return;
+      shown.push({ [t.ns.length > 1 ? 'pts' : 'pt']: [t.id, t.ns.length > 1 ? t.ns : t.ns[0]], hit: (x, y) => { const d = Math.hypot(Math.max(0, Math.abs(x - c[0]) - r), y - c[1]); return d < 24 ? d / 100 : 9; }, xy: c });
     });
-    by.name.forEach(t => { nameFont(); const k = wrap(t.txt); let b; each(t, (s, i) => { b = nameBox(k, s[0], s[1], i); k.L.forEach((v, j) => halo(v, b[0] + 3, b[1] + 11 + j * 13, pal.ink, pal.halo)); if (t.on && i === t.spot) { const q = b; shown.push({ pt: [t.id, t.ns[0]], hit: inBox(q, 2) }); } }); });
+    by.name.sort(less).forEach(t => { const k = wrap(t.txt, t.v); let b; nameFont(t.v); each(t, (s, i) => { b = nameBox(k, s[0], s[1], i); k.L.forEach((v, j) => halo(v, b[0] + 3 + (k.w - k.ws[j]) * (i === 2 || i === 3 ? 0.5 : i % 2), b[1] + k.h * (j + 1) - 3.6, t.v === 3 ? pal.muted : pal.ink, pal.halo, 3)); if (t.on && i === t.spot) { const q = b; shown.push({ pt: [t.id, t.ns[0]], hit: inBox(q, 2) }); } }); });
     ctx.globalAlpha = 1; if (!S) return go;
-    S.o.parts.forEach(q => drawWay(P.at, S.d, q, true));
+    S.o.parts.forEach(q => drawWay(P.at, S.d, q, S.o.v, true));
     S.at.forEach((s, i) => { if (s) look(S.o.parts[i].q, s); });
-    S.at.forEach((s, i) => { if (s && i) shown.push({ pt: [S.d.id, S.o.n], hit: inBox(badge(s[0], s[1], 8.5, String(S.o.n + 1), pal.accent, { px: 10 }), 6) }); });
-    if (first) { const b = badge(first[0], first[1], 13, String(S.o.n + 1), pal.accent, { px: 13 }); shown.push({ pt: [S.d.id, S.o.n], hit: inBox(b, 8), xy: first }); tag(); }
+    S.at.forEach((s, i) => { if (s && i) shown.push({ pt: [S.d.id, S.o.n], hit: inBox(badge(s[0], s[1], 7.5, String(S.o.n + 1), pal.accent, 9), 6) }); });
+    if (first) { const b = badge(first[0], first[1], SEL, String(S.o.n + 1), pal.accent, 12); shown.push({ pt: [S.d.id, S.o.n], hit: inBox(b, 8), xy: first }); tag(); }
     return go;
   }
   /* куда смотреть: от точки обзора — луч, к стене — стрелка с той стороны, где стоит зритель */
@@ -622,15 +646,15 @@
     const on = ray(q); if (!on) return;
     if (q.v != null) { ctx.beginPath(); ctx.moveTo(s[0], s[1]); for (let i = -6; i <= 6; i++) { const p = on(s, 58, i / 6 * 0.42); ctx.lineTo(p[0], p[1]); } ctx.closePath(); ctx.fillStyle = pal.accent; ctx.globalAlpha = 0.3; ctx.fill(); ctx.globalAlpha = 1; return; }
     const [A, B] = reach(q, s), l = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, u = (B[0] - A[0]) / l, v = (B[1] - A[1]) / l; ctx.lineCap = ctx.lineJoin = 'round';
-    [[6, pal.halo], [3, pal.accent]].forEach(k => { ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.moveTo(B[0] - u * 7 - v * 6, B[1] - v * 7 + u * 6); ctx.lineTo(B[0], B[1]); ctx.lineTo(B[0] - u * 7 + v * 6, B[1] - v * 7 - u * 6); ctx.lineWidth = k[0]; ctx.strokeStyle = k[1]; ctx.stroke(); });
+    [[5, pal.halo], [2.4, pal.accent]].forEach(k => { ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.moveTo(B[0] - u * 7 - v * 6, B[1] - v * 7 + u * 6); ctx.lineTo(B[0], B[1]); ctx.lineTo(B[0] - u * 7 + v * 6, B[1] - v * 7 - u * 6); ctx.lineWidth = k[0]; ctx.strokeStyle = k[1]; ctx.stroke(); });
   }
-  /* строка над картой: чьи метки видны, а рядом с деталью — какая ближе всех */
+  /* строка над картой: чьи метки видны и что значат их знаки, а рядом с деталью — какая ближе всех */
   let chipKey = '', chipGo = null;
   function paintChip() {
     const e = $('#ptchip'), p = AG.pos(), n = p && p.src === 'gps' && !AG.farFromPark() ? AG.nearPts(p, Math.max(35, Math.min(60, p.acc || 0)))[0] : null, L = n ? null : whose(), on = n && !(state.pt && state.pt.id === n.id && state.pt.n === n.n) ? n : null;
-    const key = on ? 'n' + n.id + n.n + AG.fmtNear(n.d, p.acc) : L && !state.pt ? 'd' + L.d.id : ''; if (key === chipKey) return; chipKey = key; e.hidden = !key; e.textContent = ''; if (!key) return;
+    const key = on ? 'n' + n.id + n.n + AG.fmtNear(n.d, p.acc) : L && !state.pt ? 'd' + L.d.id : ''; if (key === chipKey) return; chipKey = key; e.hidden = !key; e.textContent = ''; e.classList.toggle('two', !on); if (!key) return;
     if (on) { const far = AG.fmtNear(n.d, p.acc); e.append('Рядом: ', h('b', { text: n.pt.t }), far === 'рядом' ? '' : ' · ' + far); chipGo = () => showPt(n.id, n.n); }
-    else { e.append(h('b', { text: label(L.d.t) }), ' · что смотреть: ' + L.d.list.length); chipGo = () => AG.openTemple(L.d.id, 0); }
+    else { e.append(h('b', { text: label(L.d.t) }), AG.legend(L.d.list.map(o => o.p)) || 'что смотреть: ' + L.d.list.length); chipGo = () => AG.openTemple(L.d.id, 0); }
   }
 
   /* ---------- выбор и подсветка ---------- */
@@ -676,11 +700,11 @@
     const all = d.list.filter(q => !q.p.o), i = all.indexOf(o), go = j => { if (all[j]) pick(id, all[j].n); };
     state.sel = null; state.pt = { id, n }; state.det = id;
     const step = q => h('button', { class: 'ic', type: 'button', 'aria-label': q < 0 ? 'Предыдущая деталь' : 'Следующая деталь', disabled: !all[i + q], onclick: e => { e.stopPropagation(); go(i + q); } }, h('span', { text: q < 0 ? '‹' : '›' }));
-    const card = $('#mapcard'); card.textContent = ''; card.className = 'mapcard one'; card.hidden = false; $('#v-map').classList.add('lifted');
+    const card = $('#mapcard'); card.textContent = ''; card.className = 'mapcard one v' + o.v; card.hidden = false; $('#v-map').classList.add('lifted');
     card.append(
       h('h3', null, h('i', { text: n + 1 }), h('span', { text: o.p.t })),
       h('div', { class: 'nav' }, step(-1), h('span', { text: (n + 1) + ' из ' + t.pts.length }), step(1), h('button', { class: 'ic', type: 'button', 'aria-label': 'Закрыть', onclick: e => { e.stopPropagation(); select(null); } }, h('span', { text: '×' }))),
-      h('div', { class: 'meta', text: label(t) + (o.p.w ? ' · ' + o.p.w : '') }), h('p', { text: o.p.d }), h('div', { class: 'fx', id: 'pt-fx' }),
+      h('div', { class: 'meta' }, o.v === 1 ? [h('b', { text: 'Главное' }), ' · '] : o.v === 3 ? [h('b', { text: 'Можно пропустить' }), (o.p.y ? ': ' + o.p.y : '') + ' · '] : null, label(t) + (o.p.w ? ' · ' + o.p.w : '')), h('p', { text: o.p.d }), h('div', { class: 'fx', id: 'pt-fx' }),
       h('button', { class: 'btn', type: 'button', onclick: e => { e.stopPropagation(); AG.openTemple(id, n); } }, 'Описание'));
     paintFx(); raise(card); card._open = () => AG.openTemple(id, n); card._step = q => go(i + q);
     if (W && how === 'fly') fly(ptView(id, o)); else if (W && how !== 'stay') keep(d, o);
@@ -692,16 +716,28 @@
     if (!s || view.z < need(d, true) || Math.abs(x - s[0]) > W || Math.abs(y - s[1]) > H) fly(ptView(d.id, o)); else if (Math.hypot(x - s[0], y - s[1]) > 4) fly(aim(Object.assign({}, view), o.parts[0].m[0], o.parts[0].m[1], x, y, zOf(d, o)), 420);
   }
   const zOf = (d, o, z) => { roofs(d); return is3() ? scene.level(d.id, o.parts[0].m[0], o.parts[0].m[1], o.parts[0].h, z) : 0; };
-  const ptAt = (d, o, v) => { const m = o.parts[0].m; return is3() ? GL.project(camOf(v), m[0], m[1], zOf(d, o)) : [W / 2 + (m[0] - v.cx) * v.z, H / 2 - (m[1] - v.cy) * v.z]; };
+  const ptAt = (d, o, v) => { const m = o.parts[0].m; return is3() ? GL.project(camOf(v), m[0], m[1], zOf(d, o, v.z)) : [W / 2 + (m[0] - v.cx) * v.z, H / 2 - (m[1] - v.cy) * v.z]; };
   /* вид на деталь: соседние метки не слипаются, барельеф виден целиком */
   function ptView(id, o) {
     const d = det(id), q = o.parts[0], v = Object.assign({}, view), f = free(), lo = need(d, false) * 1.12; if (is3()) v.tilt = Math.min(v.tilt < 20 ? TILT : v.tilt, 44);
     const gap = d.list.filter(k => k !== o).map(k => Math.hypot(k.parts[0].m[0] - q.m[0], k.parts[0].m[1] - q.m[1])).sort((a, b) => a - b)[1] || 1e3, z = Math.max(lo, W / 95); v.z = cl(36 / Math.max(gap, 0.5), z, Math.min(z * 1.8, ZMAX * 0.85)); if (q.L) v.z = Math.max(Math.min(v.z, W * 0.72 / q.L), Math.min(lo, 1)); v.cx = q.m[0]; v.cy = q.m[1]; return aim(v, q.m[0], q.m[1], W / 2, (f.y0 + f.y1) / 2, zOf(d, o, v.z));
   }
-  /* всё место целиком, с метками */
+  /* всё место целиком, с метками. Если главное оказалось за краем или под кнопками, сдвигаемся к нему и отъезжаем, но не дальше масштаба, на котором метки гаснут:
+     пробуем каждый главный пункт вместе с ближайшими и берём кадр, где главного видно больше, а из равных — самый крупный */
   function detView(id) {
-    const d = det(id), v = Object.assign({}, view), f = free(); if (is3()) v.tilt = Math.min(v.tilt < 20 ? TILT : v.tilt, 44); if (d.t.geo || d.all) return frameBox(d.box, 1.15, { tilt: v.tilt }, id);
-    v.z = cl(side() * 0.86 / d.size, 0.05, ZMAX * 0.7); v.cx = d.mid[0]; v.cy = d.mid[1]; return aim(v, d.mid[0], d.mid[1], W / 2, (f.y0 + f.y1) / 2, is3() ? scene.lift(id, v.z) : 0);
+    const d = det(id), f = free(), y = (f.y0 + f.y1) / 2, v = Object.assign({}, view), up = z => (is3() ? scene.lift(id, z) : 0); if (is3()) v.tilt = Math.min(v.tilt < 20 ? TILT : v.tilt, 44); if (d.t.geo || d.all) return frameBox(d.box, 1.15, { tilt: v.tilt }, id);
+    v.z = cl(side() * 0.86 / d.size, 0.05, ZMAX * 0.7); v.cx = d.mid[0]; v.cy = d.mid[1]; aim(v, d.mid[0], d.mid[1], W / 2, y, up(v.z));
+    const main = d.list.filter(o => o.v === 1), col = H - low() - column() - 12, under = s => (s[0] > W - 72 && s[1] > col ? s[1] - col : 0);
+    const seen = w => main.map(o => ptAt(d, o, w)).filter(s => s && s[0] > 20 && s[0] < W - 20 && s[1] > f.y0 + 14 && s[1] < f.y1), count = w => seen(w).filter(s => !under(s)).length; let best = v, most = count(v);
+    if (most < main.length) main.forEach(a => {
+      const way = o => Math.hypot(o.parts[0].m[0] - a.parts[0].m[0], o.parts[0].m[1] - a.parts[0].m[1]), Q = main.slice().sort((p, q) => way(p) - way(q));
+      for (let k = Q.length; k; k--) {
+        const q = Q.slice(0, k).map(o => o.parts[0].m).concat([d.at]), xs = q.map(p => p[0]), ys = q.map(p => p[1]), w = frameBox([Math.min(...xs) - 5, Math.min(...ys) - 5, Math.max(...xs) + 5, Math.max(...ys) + 5], 1.06, { tilt: v.tilt }, id), g = ground(W / 2, y, w, up(w.z));
+        w.z = cl(w.z, need(d, false) * 1.08, v.z); aim(w, g[0], g[1], W / 2, y, up(w.z)); const dy = Math.max(0, ...seen(w).map(under)); if (dy) aim(w, g[0], g[1], W / 2, y - dy - 2, up(w.z));
+        const n = count(w); if (n > most || (n === most && best !== v && w.z > best.z)) { best = w; most = n; }
+      }
+    });
+    return best;
   }
   /* под описанием: сколько до детали и куда повернуться; обновляется вместе с геопозицией */
   function paintFx() {

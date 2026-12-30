@@ -46,10 +46,10 @@ const CASES = {
         if (own.length === 1) return own[0].map(q => half(q.g)); const m = own.map(q => half(q[0].g)); return [[0, 1].map(k => m.reduce((a, q) => a + q[k], 0) / m.length)];
       };
       const frames = FR.slice(0, n).filter(f => f.view).map(f => { const c = S.camera(f.view, W, H), o = {}; f.t.forEach(t => { let num = /^\d/.test(t.s); const g = at[up(t.s)] ? [at[up(t.s)]] : spots(t.s); if (!g.length && !num) return; if (g.length) num = false;
-        const s = g.map(q => S.project(c, q[0], q[1], 0)).filter(Boolean).sort((a, b) => Math.hypot(t.x - a[0], t.y - a[1]) - Math.hypot(t.x - b[0], t.y - b[1]))[0] || [0, 0]; const e = { x: t.x, y: t.y, a: t.a, dx: t.x - s[0], dy: t.y - s[1], num, seen: t.x > 0 && t.x < W && t.y > 50 && t.y < H }; const l = o[t.s] = o[t.s] || []; l.push(e); }); return o; });
+        const off = g.map(q => { const s = S.project(c, q[0], q[1], 0) || [0, 0]; return [t.x - s[0], t.y - s[1]]; }); const e = { x: t.x, y: t.y, a: t.a, off, num, seen: t.x > 0 && t.x < W && t.y > 50 && t.y < H }; const l = o[t.s] = o[t.s] || []; l.push(e); }); return o; });
       let jump = 0, pop = 0, swap = 0; const who = {}, note = (s, w) => { (who[s] = who[s] || []).push(w); };
-      /* у каждой яркой надписи должна быть пара рядом в соседнем кадре; название сверяем по месту у храма, номер — по месту на экране */
-      const pair = (e, l) => (l || []).find(q => (e.num ? Math.hypot(e.x - q.x, e.y - q.y) <= 22 : Math.hypot(e.dx - q.dx, e.dy - q.dy) <= 6)), lost = (l, m, s, w) => (l || []).forEach(e => { if (!e.seen || pair(e, m)) return; swap++; if (e.a > .5) { if (m) { jump++; note(s, 'скачок'); } else { pop++; note(s, w); } } });
+      /* у каждой яркой надписи должна быть пара рядом в соседнем кадре; название сверяем по месту у храма, номер — по месту на экране. У пункта из нескольких частей номер стоит у каждой: подходит та часть, у которой он остался на месте */
+      const pair = (e, l) => (l || []).find(q => (e.num ? Math.hypot(e.x - q.x, e.y - q.y) <= 22 : e.off.some((d, k) => q.off[k] && Math.hypot(d[0] - q.off[k][0], d[1] - q.off[k][1]) <= 6))), lost = (l, m, s, w) => (l || []).forEach(e => { if (!e.seen || pair(e, m)) return; swap++; if (e.a > .5) { if (m) { jump++; note(s, 'скачок'); } else { pop++; note(s, w); } } });
       for (let i = 1; i < frames.length; i++) { const A = frames[i - 1], B = frames[i]; new Set(Object.keys(A).concat(Object.keys(B))).forEach(s => { lost(A[s], B[s], s, 'пропал'); lost(B[s], A[s], s, 'возник'); }); }
       return { frames: frames.length, jump, pop, swap, who };
     }, n);
