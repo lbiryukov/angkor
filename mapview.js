@@ -480,20 +480,20 @@
     const Z = scene.heights(d.id, P); own.forEach(w => { const z = Z.slice(w[1], w[2]); w[0].h = [med(z.map(v => v[0])), med(z.map(v => v[1]))]; w[0].way = P.slice(w[1], w[2]); });
   }
   const side = () => Math.min(W, H);
-  /* места, у которых я стою: внутри или не дальше 60 м от детали */
+  /* места, у которых я стою: внутри или не дальше 60 м от детали; для города и водоёмов «внутри» не считается, они слишком велики */
   let atPos = null, atIds = new Set();
   function hereIds() {
     const p = AG.pos(); if (p === atPos) return atIds; atPos = p; const c = p && AG.currentTemple();
-    return (atIds = new Set(!p || AG.farFromPark() ? [] : (p.src === 'gps' ? AG.nearPts(p, 60).map(q => q.id) : []).concat(c ? [c.id] : [])));
+    return (atIds = new Set(!p || AG.farFromPark() ? [] : (p.src === 'gps' ? AG.nearPts(p, 60).map(q => q.id) : []).concat(c && !c.geo ? [c.id] : [])));
   }
   const need = (d, near) => side() * 0.6 / d.size * (near ? 0.36 : d.t.geo ? 0.45 : 1), wideZ = d => side() * 0.27 / d.all;
-  /* чьи детали показывать: самое тесное место, которое заняло экран; у города и водоёмов — только если их попросили */
+  /* чьи детали показывать: самое тесное место, которое заняло экран; у города и водоёмов — только если их попросили или я стою у их детали */
   function whose() {
     const f = free(), y = (f.y0 + f.y1) / 2, low = ground(W / 2, y), near = hereIds(), want = state.pt ? state.pt.id : state.det; let best = null;
     T.forEach(t => {
-      const d = det(t.id), mine = want === t.id, up = is3() ? scene.lift(t.id, view.z) : 0, c = up ? ground(W / 2, y, null, up) : low; if (!d.list.length || (t.geo && !mine) || c[0] < d.box[0] || c[0] > d.box[2] || c[1] < d.box[1] || c[1] > d.box[3]) return;
-      const z = mine && d.all ? wideZ(d) : need(d, near.has(t.id)), a = smooth(z * 0.92, z * 1.06, view.z); if (a <= 0) return;
-      const rank = (mine ? -1e6 : 0) + d.size; if (!best || rank < best.rank) best = { d, a, rank };
+      const d = det(t.id), mine = want === t.id, by = near.has(t.id), up = is3() ? scene.lift(t.id, view.z) : 0, c = up ? ground(W / 2, y, null, up) : low; if (!d.list.length || (t.geo && !mine && !by) || c[0] < d.box[0] || c[0] > d.box[2] || c[1] < d.box[1] || c[1] > d.box[3]) return;
+      const z = mine && d.all ? wideZ(d) : t.geo && !mine ? need({ size: 250, t }, true) : need(d, by), a = smooth(z * 0.92, z * 1.06, view.z); if (a <= 0) return;
+      const rank = (mine ? -1e6 : 0) + d.size; if (!best || rank < best.rank) best = { d, a, rank, mine };
     });
     return best;
   }
@@ -515,7 +515,7 @@
     if (!L) return out;
     roofs(L.d); const id = L.d.id, k = L.a, small = [], P = out.pins, kin = {}; note('way:' + id, 0, now, { kind: 'way', id, k });
     L.d.list.forEach(o => {
-      if (sel && sel.id === id && sel.n === o.n) return;
+      if ((sel && sel.id === id && sel.n === o.n) || (o.p.o && !L.mine)) return;   /* пункт города, который сам отдельное место, нумеруем только по просьбе */
       o.parts.forEach((q, i) => { const s = put(L.d, q); if (!s) return; if (i) small.push({ n: o.n, i, x: s[0], y: s[1] }); else P.push({ ns: [o.n], x: s[0], y: s[1], a: q.q.a, o }); });
     });
     /* метки, которым тесно, слипаются в «8–11»; нажатие приближает к ним */

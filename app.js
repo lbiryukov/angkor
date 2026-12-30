@@ -108,7 +108,9 @@
     T.forEach(t => { if (dist(pos, t) <= t.r && (!best || t.r < best.r)) best = t; });
     return best;
   }
-  const farFromPark = () => !!pos && dist(pos, byId['angkor-wat']) > 80000;
+  /* я не в поездке: до ближайшего места путеводителя больше 40 км. От Ангкор-Вата мерить нельзя: до Кох Кера от него 83 км */
+  let farPos = null, farIs = false;
+  function farFromPark() { if (pos !== farPos) { farPos = pos; farIs = !!pos && !T.some(t => dist(pos, t) < 40000); } return farIs; }
 
   /* ---------- детали: где стоят пункты «Что смотреть» ----------
      Место пункта — поле s (а если он сам отдельное место, ещё и o — id этого места): части { g: [x, y, …] в метрах карты, f: куда обращена деталь, v: куда с этой точки смотреть (азимуты), a: место примерное }. */
@@ -129,10 +131,12 @@
     pt.s.forEach(q => { const f = foot(q.g, x, y); if (!best || f[2] < best.d) best = { d: f[2], brg: (Math.atan2(f[0] - x, f[1] - y) / RAD + 360) % 360, q }; });
     return best;
   }
+  /* насколько далеко от точки места лежат его детали: у Кох Кера — почти в четырёх километрах */
+  const spread = {}; T.forEach(t => { const [x, y] = xy(t); let m = 50; (t.pts || []).forEach(pt => (pt.s || []).forEach(q => { for (let i = 0; i < q.g.length; i += 2) m = Math.max(m, Math.hypot(q.g[i] - x, q.g[i + 1] - y) + 50); })); spread[t.id] = m; });
   /* детали ближе lim метров, от ближней к дальней; id — только одного места */
   function nearPts(p, lim, id) {
     const out = []; if (!p) return out;
-    (id ? [byId[id]] : T).forEach(t => { if (!id && dist(p, t) > lim + 1300) return; (t.pts || []).forEach((pt, n) => { const f = pt.o ? null : ptFrom(pt, p); if (f && f.d <= lim) out.push({ id: t.id, n, pt, d: f.d, brg: f.brg, q: f.q }); }); });
+    (id ? [byId[id]] : T).forEach(t => { if (!id && dist(p, t) > lim + spread[t.id]) return; (t.pts || []).forEach((pt, n) => { const f = pt.o ? null : ptFrom(pt, p); if (f && f.d <= lim) out.push({ id: t.id, n, pt, d: f.d, brg: f.brg, q: f.q }); }); });
     return out.sort((a, b) => a.d - b.d);
   }
   /* куда повернуться лицом: к стене — против того, куда она обращена, с точки обзора — в её сторону */
