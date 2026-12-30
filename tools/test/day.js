@@ -1,4 +1,4 @@
-// Меню дня в шапке: node day.js. Дата поездки здесь выдуманная: 1–4 марта 2030 года.
+// Меню дня в шапке: node day.js. Дата поездки здесь выдуманная: 1–5 марта 2030 года.
 // Текущий день по времени Ангкора, ручной выбор и его сохранение, «Без маршрута», смена дня на открытой странице, ввод даты.
 const { BASE, open, sleep } = require('./common');
 (async () => {
@@ -33,14 +33,15 @@ const { BASE, open, sleep } = require('./common');
     ['2030-03-01T17:01:00Z', 'День 2', 'day2', 'второй день, 0:01 в Ангкоре'],
     ['2030-03-03T03:00:00Z', 'День 3', 'day3', 'третий день'],
     ['2030-03-04T09:00:00Z', 'День 4', 'day4', 'четвёртый день'],
-    ['2030-03-09T09:00:00Z', 'День 4', 'day4', 'после поездки']];
+    ['2030-03-05T01:00:00Z', 'День 5', 'day5', 'пятый день'],
+    ['2030-03-09T09:00:00Z', 'День 5', 'day5', 'после поездки']];
   for (const [iso, btn, route, name] of days) {
     await put({ tripStart: '2030-03-01', mapRoute: '', route: 0 });   /* mapRoute и route — ключи прежней версии, они не должны мешать */
     await load(iso); s = await now(); await p.tap('#day-btn'); await sleep(100); m = await menu();
     say(name, is(s, btn, route) && m[0].startsWith('✓Текущий день'), s.btn + '; ' + m[0]);
   }
   say('после касания нет рамки фокуса', await p.evaluate(() => !document.querySelector('.dayopt:focus-visible')), 'проверено');
-  say('в меню на карте шесть пунктов', m.length === 6, m.join(' / '));
+  say('в меню на карте семь пунктов', m.length === 7, m.join(' / '));
   const aside = await p.evaluate(() => { const r = document.querySelector('#v-map').getBoundingClientRect(); return [20, r.bottom - 60]; });
   await p.touchscreen.tap(aside[0], aside[1]); await sleep(100);
   say('касание мимо закрывает меню и не трогает карту', await p.evaluate(() => document.querySelector('#daymenu').hidden && !AG.state.sel), 'проверено');
