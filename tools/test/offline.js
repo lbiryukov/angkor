@@ -14,7 +14,7 @@ const { BASE, shot, open, sleep, verdict } = require('./common');
   const failed = []; p.on('requestfailed', r => failed.push(r.url().replace(BASE + '/', '')));
   await p.reload({ waitUntil: 'load' }).catch(e => console.log('перезагрузка не удалась', e.message));
   await sleep(1500);
-  console.log('без сети:', await p.evaluate(() => ({ title: document.title, places: (window.AG && AG.T || []).length, map: !!window.ANGKOR_MAP })));
+  console.log('без сети:', await p.evaluate(() => ({ title: document.title, places: (window.AG && AG.T || []).length, map: !!window.ANGKOR_MAP, layer: window.AG && AG.map.debug().layer })));
   await p.evaluate(() => { location.hash = '#camera'; }); await sleep(3500);
   await p.click('.shutter'); await sleep(4000);
   console.log('вердикт без сети:', await verdict(p));

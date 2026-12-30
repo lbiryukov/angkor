@@ -53,6 +53,14 @@
   const fmtDur = min => (min < 60 ? min + ' мин' : (min % 60 ? Math.floor(min / 60) + ' ч ' + (min % 60) + ' мин' : (min / 60) + ' ч'));
   const hoursText = t => (t.open == null || t.close == null ? 'в любое время' : fmtTime(t.open) + '–' + fmtTime(t.close));
   const label = t => t.short || t.name;
+  /* справка о месте: «Ворота · конец XII в. · Джаяварман VII»; «в.» не отрывается от века при переносе */
+  const facts = (t, ...rest) => {
+    const s = rest.filter(Boolean).join(' · ').replace(/ (?=(?:вв?|гг?)\.)/g, '\u00a0'), k = t.kind && t.kind !== 'temple' && KINDS[t.kind];
+    return k && !s.toLowerCase().includes(k.toLowerCase()) ? k + (s ? ' · ' + s : '') : s;
+  };
+  const builder = t => (t.kingName || '').replace(/^Неизвестен/, 'Строитель неизвестен');
+  /* то же одной строкой, без оговорок: для списка и карточки на карте. Полностью — в описании */
+  const brief = t => facts(t, (t.built || '').split(/[;,]/)[0], builder(t).match(/^(?:Вероятно, )?[^;,]*/)[0]);
   const paragraphs = t => (Array.isArray(t.l) ? t.l : []).flatMap(x => (typeof x === 'string' ? [x] : (x.p || [])));
 
   /* Восход и закат в Ангкоре (UTC+7), минуты от полуночи. Формулы NOAA. */
@@ -186,7 +194,7 @@
       return h('button', { class: 'trow' + (visited[t.id] ? ' vis' : '') + (currentTemple() === t ? ' here' : ''), type: 'button', onclick: () => openTemple(t.id) },
         h('span', { class: 'mark' }), h('span', { class: 'nm', text: t.name }),
         h('span', { class: 'rt', text: d != null ? (d < 5 ? 'здесь' : fmtDist(d)) : '≈ ' + fmtDur(t.dur) }),
-        h('span', { class: 'sub', text: [t.kind && t.kind !== 'temple' ? KINDS[t.kind] : null, t.kingName, t.built].filter(Boolean).join(' · ') }));
+        h('span', { class: 'sub', text: brief(t) }));
     }
     function fill() {
       body.textContent = '';
@@ -242,7 +250,10 @@
     refreshVoice();
   }
   function refreshVoice() {
-    document.querySelectorAll('[data-listen]').forEach(b => { b.hidden = !Voice.kind; b.textContent = Voice.on ? 'Остановить' : 'Слушать'; });
+    document.querySelectorAll('[data-listen]').forEach(b => {
+      const txt = Voice.on ? 'Остановить' : 'Слушать'; b.hidden = !Voice.kind;
+      if (b.dataset.listen === 'icon') { b.textContent = Voice.on ? '■' : '▶'; b.setAttribute('aria-label', txt); } else b.textContent = txt;
+    });
   }
 
   /* ---------- Claude внутри приложения Claude: вопросы и распознавание ---------- */
@@ -271,32 +282,61 @@
   }
 
   /* ---------- карточка ---------- */
+  /* раздел, который открывают по желанию: заголовок виден всегда, рядом — сколько внутри */
+  const fold = (title, count, open, ...body) => h('details', { class: 'fold', open }, h('summary', { class: 'sec-h' }, title, count ? h('span', { text: count }) : null), body);
+  /* модель храма в шапке: крутится пальцем, касание ведёт на карту */
+  function turntable(id, still) {
+    const cv = h('canvas', { class: 'model', width: 1, height: 1, role: 'img', 'aria-label': 'Схематичная модель: ' + byId[id].name }), calm = still || window.matchMedia('(prefers-reduced-motion: reduce)').matches, END = -28;
+    let rot = calm ? END : END - 70, raf = 0, drag = null, t0 = 0;
+    const paint = () => AG.map.portrait && AG.map.portrait(id, cv, { rot, tilt: 60 });
+    const spin = now => { raf = 0; if (!cv.isConnected || drag) return; t0 = t0 || now; const k = Math.min(1, (now - t0) / 1100); rot = END - 70 * Math.pow(1 - k, 3); paint(); if (k < 1) raf = requestAnimationFrame(spin); };
+    cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, moved: 0 }; try { cv.setPointerCapture(e.pointerId); } catch (er) { /* указатель уже отпущен */ } });
+    cv.addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - drag.x; drag.x = e.clientX; drag.moved += Math.abs(dx); if (drag.moved < 5) return; rot -= dx * 0.8; if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); });
+    cv.addEventListener('pointerup', () => { const tap = drag && drag.moved < 5; drag = null; if (tap && AG.map.onMap(byId[id])) AG.map.showOn(id); });
+    cv.addEventListener('pointercancel', () => { drag = null; });
+    return { el: cv, start() { const r = cv.getBoundingClientRect(), q = Math.min(window.devicePixelRatio || 1, 2.5); cv.width = Math.round(r.width * q); cv.height = Math.round(r.height * q); if (!paint()) { cv.remove(); return; } if (!calm) raf = requestAnimationFrame(spin); } };
+  }
+  /* заголовок места: название, краткая справка и модель. Один и тот же в карточке и в результате камеры; still — без вступительного поворота */
+  function heading(t, tag, still) {
+    const model = turntable(t.id, still), title = h(tag || 'h1', { class: 'title', text: t.name });
+    const faith = [t.faith && t.faith !== '—' ? t.faith : null, t.style ? 'стиль ' + t.style : null].filter(Boolean).join(' · ');
+    return { title, start: model.start, el: h('div', { class: 'hero' + (t.name.length > 13 ? ' long' : '') }, title,
+      h('div', { class: 'who' },
+        h('div', { class: 'latin', text: t.latin }),
+        h('div', { text: facts(t, t.built) }),
+        t.kingName ? h('div', { text: builder(t) }) : null,
+        faith ? h('div', { class: 'muted', text: faith }) : null),
+      model.el) };
+  }
+  const TICKET = { separate: 'отдельный', free: 'не нужен' };
   function openTemple(id) {
     const t = byId[id]; if (!t) return;
     stopVoice();
     state.open = id;
-    const sh = $('#sheet'); sh.textContent = ''; sh.hidden = false; sh.scrollTop = 0;
+    const sh = $('#sheet'); sh.textContent = ''; sh.hidden = false; sh.scrollTop = 0; sh.classList.remove('deep');
     setHash(id);
 
-    const visBtn = h('button', { class: 'btn', type: 'button' });
-    const paintVis = () => { visBtn.textContent = visited[id] ? '✓ Был здесь' : 'Отметить посещённым'; visBtn.classList.toggle('on', !!visited[id]); };
+    /* справка в одну строку: часы, время на осмотр, билет, расстояние */
+    const strip = h('div', { class: 'strip' });
+    const paintStrip = () => {
+      const near = pos && !farFromPark() ? (currentTemple() === t ? [pos.src === 'gps' ? 'ты здесь' : 'отмечено', 'место'] : [fmtDist(dist(pos, t)), pos.src === 'gps' ? 'от тебя' : 'от отметки']) : null;
+      strip.textContent = '';
+      strip.append(...[[hoursText(t), 'часы'], ['≈ ' + fmtDur(t.dur), 'на осмотр'], [TICKET[t.ticket] || 'общий', 'билет'], near].filter(Boolean).map(x => h('div', null, h('b', { text: x[0] }), h('span', { text: x[1] }))));
+    };
+    paintStrip();
+
+    const visBtn = h('button', { class: 'btn sm', type: 'button' });
+    const paintVis = () => { visBtn.textContent = visited[id] ? '✓ Был здесь' : 'Был здесь'; visBtn.classList.toggle('on', !!visited[id]); visBtn.setAttribute('aria-pressed', String(!!visited[id])); };
     visBtn.addEventListener('click', () => { if (visited[id]) delete visited[id]; else visited[id] = Date.now(); store.set('visited', visited); paintVis(); AG.map.redraw(); });
     paintVis();
-
-    const hereBtn = h('button', { class: 'btn', type: 'button' });
+    const hereBtn = h('button', { class: 'btn sm', type: 'button' });
     const paintHere = () => { const on = pos && pos.src === 'manual' && pos.id === id; hereBtn.textContent = on ? '● Я здесь' : 'Я здесь'; hereBtn.classList.toggle('on', !!on); hereBtn.hidden = !!pos && pos.src === 'gps'; };
-    hereBtn.addEventListener('click', () => { markHere(id); paintHere(); paintWhere(); });
+    hereBtn.addEventListener('click', () => { markHere(id); paintHere(); paintStrip(); });
     paintHere();
 
-    const whereLine = h('p', { class: 'status' });
-    const paintWhere = () => {
-      if (!pos || farFromPark()) { whereLine.hidden = true; return; }
-      whereLine.hidden = false;
-      const d = dist(pos, t);
-      if (currentTemple() === t) { whereLine.textContent = pos.src === 'gps' ? 'Ты сейчас здесь.' : 'Ты отметил, что находишься здесь.'; whereLine.className = 'status ok'; }
-      else { whereLine.textContent = fmtDist(d) + (pos.src === 'gps' ? ' от тебя по прямой.' : ' по прямой от отмеченного места: ' + byId[pos.id].name + '.'); whereLine.className = 'status'; }
-    };
-    paintWhere();
+    /* когда идти: две строки, остальное по нажатию */
+    const more = h('button', { class: 'more', type: 'button', hidden: true, onclick: () => { when.classList.remove('cut'); more.hidden = true; } }, 'ещё');
+    const when = t.light ? h('div', { class: 'when cut' }, h('p', null, h('b', { text: 'Когда идти. ' }), t.light), more) : null;
 
     const txt = h('div', { class: 'txt' });
     const spoken = () => (depth === 's' ? [t.s] : depth === 'm' ? [t.m] : paragraphs(t));
@@ -313,10 +353,16 @@
     const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Подробность рассказа' },
       [['s', '30 секунд'], ['m', '3 минуты'], ['l', 'Подробно']].map(o => h('button', { type: 'button', 'data-d': o[0], onclick: () => { depth = o[0]; store.set('depth', depth); stopVoice(); paintTxt(); } }, o[1])));
     paintTxt();
-    const listen = h('button', { class: 'btn quiet', 'data-listen': '1', type: 'button', hidden: true, onclick: () => speak([t.name + '.'].concat(spoken())) }, 'Слушать');
+    const listen = h('button', { class: 'btn play', 'data-listen': 'icon', type: 'button', hidden: true, onclick: () => speak([t.name + '.'].concat(spoken())) }, '▶');
 
-    const near = T.filter(o => o !== t).map(o => ({ t: o, d: dist(t, o) })).sort((a, b) => a.d - b.d).slice(0, 5);
-    const kids = T.filter(o => o.parent === id);
+    /* что смотреть: первые шесть, остальные по нажатию */
+    const pts = h('div', { class: 'pts' }), all = t.pts || [], CUT = all.length > 8 ? 6 : all.length;
+    const point = p => h('div', { class: 'pt' }, h('h4', { text: p.t }), p.w ? h('div', { class: 'w', text: p.w }) : null, h('p', { text: p.d }));
+    pts.append(...all.slice(0, CUT).map(point));
+    const rest = all.length > CUT ? h('button', { class: 'btn sm wide', type: 'button', onclick: () => { pts.append(...all.slice(CUT).map(point)); rest.remove(); } }, 'Показать ещё ' + (all.length - CUT)) : null;
+
+    const near = T.filter(o => o !== t && o.id !== t.parent).map(o => ({ t: o, d: dist(t, o) })).sort((a, b) => a.d - b.d).slice(0, 6);
+    const kids = T.filter(o => o.parent === id), chip = (o, text, cls) => h('button', { class: 'chip' + (cls || ''), type: 'button', onclick: () => openTemple(o.id) }, text);
     const note = h('textarea', { class: 'field', id: 'note', placeholder: 'Что запомнилось, что доснять, куда вернуться', 'aria-label': 'Заметки о храме' });
     note.value = notes[id] || '';
     note.addEventListener('input', () => { if (note.value.trim()) notes[id] = note.value; else delete notes[id]; store.set('notes', notes); });
@@ -335,44 +381,34 @@
     };
     askBtn.addEventListener('click', doAsk);
     askIn.addEventListener('keydown', e => { if (e.key === 'Enter') doAsk(); });
-    const askBox = h('div', { id: 'ask-box', hidden: true, style: 'display:flex;flex-direction:column;gap:10px' },
-      h('h2', { class: 'sec-h', text: 'Спросить про это место' }), askIn, h('div', { class: 'row-btns' }, askBtn), askOut);
+    const askBox = h('div', { id: 'ask-box', hidden: true, class: 'sec' },
+      h('h2', { class: 'sec-h', text: 'Спросить про это место' }), h('div', { class: 'askrow' }, askIn, askBtn), askOut);
 
-    const ticket = t.ticket === 'separate' ? ' · отдельный билет' : t.ticket === 'free' ? ' · без билета' : '';
+    const links = (t.sources || []).filter(x => x && /^https:\/\//.test(x.url || '')), top = heading(t);
+    const sec = (title, side, ...body) => h('section', { class: 'sec' }, h('h2', { class: 'sec-h' }, title, side), body);
     sh.append(
       h('div', { class: 'sheet-bar' },
         h('button', { class: 'btn quiet', type: 'button', onclick: () => closeSheet() }, '← Назад'),
+        h('b', { class: 'bar-t', 'aria-hidden': 'true', text: label(t) }),
         AG.map.onMap(t) ? h('button', { class: 'btn quiet', type: 'button', onclick: () => AG.map.showOn(id) }, 'На карте') : h('span', { class: 'hint', text: 'За краем карты' })),
       h('div', { class: 'pad' },
-        h('div', { class: 'hero' },
-          h('div', { class: 'eyebrow', text: [GROUPS[t.group], t.kind && t.kind !== 'temple' ? KINDS[t.kind] : null, t.style ? 'стиль ' + t.style : null].filter(Boolean).join(' · ') }),
-          h('h1', { class: 'title', text: t.name }),
-          h('div', { class: 'latin', text: t.latin })),
-        h('dl', { class: 'facts' },
-          t.built ? [h('dt', { text: 'Построен' }), h('dd', { text: [t.built, t.kingName].filter(Boolean).join(', ') })] : null,
-          t.faith && t.faith !== '—' ? [h('dt', { text: 'Посвящён' }), h('dd', { text: t.faith })] : null,
-          h('dt', { text: 'Открыт' }), h('dd', { text: hoursText(t) + ' · на осмотр ≈ ' + fmtDur(t.dur) + ticket }),
-          t.light ? [h('dt', { text: 'Когда' }), h('dd', { text: t.light })] : null,
-          t.parent && byId[t.parent] ? [h('dt', { text: 'Где' }), h('dd', null, h('button', { class: 'chip', type: 'button', onclick: () => openTemple(t.parent) }, byId[t.parent].name))] : null),
-        whereLine,
-        h('div', { class: 'row-btns' }, visBtn, hereBtn,
-          h('button', { class: 'btn', type: 'button', onclick: () => { AG.cam.preset(id); go('camera'); } }, 'Камера')),
-        seg, txt, h('div', { class: 'row-btns' }, listen),
-        t.pts && t.pts.length ? [h('h2', { class: 'sec-h', text: 'Что смотреть' }),
-          h('div', { class: 'pts' }, t.pts.map(p => h('div', { class: 'pt' }, h('h4', { text: p.t }), h('div', { class: 'w', text: p.w }), h('p', { text: p.d }))))] : null,
-        t.tips && t.tips.length ? [h('h2', { class: 'sec-h', text: 'Практика' }), h('ul', { class: 'tips' }, t.tips.map(x => h('li', { text: x })))] : null,
-        kids.length ? [h('h2', { class: 'sec-h', text: 'Внутри' }), h('div', { class: 'chips' }, kids.map(k => h('button', { class: 'chip', type: 'button', onclick: () => openTemple(k.id) }, label(k))))] : null,
-        h('h2', { class: 'sec-h', text: 'Рядом' }),
-        h('div', { class: 'chips' }, near.map(n => h('button', { class: 'chip', type: 'button', onclick: () => openTemple(n.t.id) }, label(n.t) + ' · ' + fmtDist(n.d)))),
-        h('div', { class: 'row-btns' },
-          h('a', { class: 'btn', href: 'https://www.google.com/maps/search/?api=1&query=' + t.lat + ',' + t.lon, target: '_blank', rel: 'noopener' }, 'Открыть в Google Maps')),
+        top.el, strip, when,
+        h('div', { class: 'acts' }, visBtn, hereBtn, h('button', { class: 'btn sm', type: 'button', onclick: () => { AG.cam.preset(id); go('camera'); } }, 'Камера')),
+        h('div', { class: 'segrow' }, seg, listen), txt,
+        all.length ? sec('Что смотреть', h('span', { text: all.length }), pts, rest) : null,
+        t.tips && t.tips.length ? sec('Практика', null, h('ul', { class: 'tips' }, t.tips.map(x => h('li', { text: x })))) : null,
+        kids.length ? sec('Внутри', h('span', { text: kids.length }), h('div', { class: 'chips' }, kids.map(k => chip(k, label(k))))) : null,
+        sec('Рядом', h('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + t.lat + ',' + t.lon, target: '_blank', rel: 'noopener' }, 'Google Maps ↗'),
+          h('div', { class: 'chips line' }, t.parent && byId[t.parent] ? chip(byId[t.parent], 'внутри: ' + label(byId[t.parent]), ' up') : null, near.map(n => chip(n.t, label(n.t) + ' · ' + fmtDist(n.d))))),
         askBox,
-        h('h2', { class: 'sec-h', text: 'Мои заметки' }), note,
-        t.unc && t.unc.length ? [h('h2', { class: 'sec-h', text: 'Спорное и непроверенное' }), h('ul', { class: 'tips unc' }, t.unc.map(x => h('li', { text: x })))] : null,
-        t.sources && t.sources.length ? [h('h2', { class: 'sec-h', text: 'Ссылки по теме' }), h('p', { class: 'hint', text: 'Найдены поиском. Текст по ним целиком не сверялся: что сверено, сказано выше.' }),
-          h('ul', { class: 'srcs' }, t.sources.filter(x => x && /^https:\/\//.test(x.url || '')).map(x => h('li', null, h('a', { href: x.url, target: '_blank', rel: 'noopener', text: x.title || x.url }))))] : null
+        fold('Мои заметки', null, !!notes[id], note),
+        t.unc && t.unc.length ? fold('Спорное и непроверенное', t.unc.length, false, h('ul', { class: 'tips unc' }, t.unc.map(x => h('li', { text: x })))) : null,
+        links.length ? fold('Ссылки по теме', links.length, false, h('p', { class: 'hint', text: 'Найдены поиском. Текст по ним целиком не сверялся: что сверено, сказано выше.' }),
+          h('ul', { class: 'srcs' }, links.map(x => h('li', null, h('a', { href: x.url, target: '_blank', rel: 'noopener', text: x.title || x.url }))))) : null
       ));
-    refreshVoice(); refreshAsk();
+    if (when) { const q = when.firstChild; more.hidden = q.scrollHeight <= q.clientHeight + 2; if (more.hidden) when.classList.remove('cut'); }
+    sh.onscroll = () => sh.classList.toggle('deep', top.title.getBoundingClientRect().bottom < sh.getBoundingClientRect().top + 44);
+    top.start(); refreshVoice(); refreshAsk();
   }
   function refreshAsk() { const b = $('#ask-box'); if (b) b.hidden = !(AI.ready && AI.kind); }
   function closeSheet(silent) {
@@ -511,15 +547,15 @@
     if (done) about.append(h('div', { class: 'row-btns' }, reset));
     if (IN_CLAUDE) about.append(h('p', { class: 'small muted', text: 'Внутри Claude страница не получает геопозицию и не работает без сети. Место отмечается кнопкой «Я здесь» в карточке или снимком на вкладке «Камера».' }));
     else about.append(h('p', { class: 'small muted', text: (CAN_GPS ? 'Геопозиция включается нажатием на строку в шапке. Страница сохраняется в кэше и открывается без сети. ' : 'Геопозиция работает только при открытии по HTTPS. ') + 'Снимки, заметки и геопозиция остаются в телефоне и никуда не отправляются.' }));
-    about.append(h('p', { class: 'small muted', text: 'Карта построена по данным участников OpenStreetMap (лицензия ODbL). Тексты написал Claude по своим знаниям. По источникам сверена только часть практических сведений; что не проверено, сказано в конце каждой карточки.' }));
+    about.append(h('p', { class: 'small muted', text: 'Карта построена по данным участников OpenStreetMap (лицензия ODbL). Модели храмов схематичные: место взято из OpenStreetMap, формы и размеры приблизительные, а поля, деревья и часть домов нарисованы для вида. Издали модели крупнее масштаба. Тексты написал Claude по своим знаниям. По источникам сверена только часть практических сведений; что не проверено, сказано в конце каждой карточки.' }));
     root.append(about);
   }
 
   /* ---------- общее пространство и запуск ---------- */
   const AG = window.AG = {
     D, T, byId, MAPD, GROUPS, KINDS, IN_CLAUDE, HAS_CLAUDE, CAN_GPS, state, store, visited, AI, $, h,
-    dist, bearing, fmtDist, fmtTime, fmtDur, label, paragraphs,
-    pos: () => pos, nearest, currentTemple, farFromPark, markHere, go, openTemple, closeSheet, ask, aiError, speak, stopVoice, refreshVoice,
+    dist, bearing, fmtDist, fmtTime, fmtDur, hoursText, label, brief, paragraphs,
+    pos: () => pos, nearest, currentTemple, farFromPark, markHere, go, openTemple, closeSheet, heading, ask, aiError, speak, stopVoice, refreshVoice,
     map: {}, cam: {},
     boot() {
       const hot = window.claude && window.claude.hot;
