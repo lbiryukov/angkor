@@ -1,0 +1,14 @@
+# Скачиваемое и промежуточное: восстанавливается скриптами из tools/
+tools/map/tiles/
+tools/map/far/
+tools/map/osm.pkl
+tools/train/data/
+tools/train/*.npz
+tools/train/*.npy
+tools/train/*.pt
+tools/test/node_modules/
+tools/test/shots/
+tools/test/package-lock.json
+*.log
+*.mjpeg
+__pycache__/

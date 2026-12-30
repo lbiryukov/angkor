@@ -1,0 +1,24 @@
+// Полный офлайн-сценарий: кэшируем сайт и модель, отключаем сеть, перезагружаем, снимаем кадр.
+// node offline.js [видео.mjpeg]
+const { BASE, shot, open, sleep, verdict } = require('./common');
+(async () => {
+  const v = process.argv[2];
+  const { b, p } = await open(v ? ['--use-file-for-fake-video-capture=' + v] : []);
+  await p.goto(BASE + '/index.html', { waitUntil: 'load' });
+  console.log('с сетью:', await p.evaluate(async () => {
+    await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready;
+    await new Promise(r => setTimeout(r, 1500));
+    return { prefetch: await AG.cam.prefetch(), controlled: !!navigator.serviceWorker.controller, caches: await caches.keys() };
+  }));
+  await p.setOfflineMode(true);
+  const failed = []; p.on('requestfailed', r => failed.push(r.url().replace(BASE + '/', '')));
+  await p.reload({ waitUntil: 'load' }).catch(e => console.log('перезагрузка не удалась', e.message));
+  await sleep(1500);
+  console.log('без сети:', await p.evaluate(() => ({ title: document.title, places: (window.AG && AG.T || []).length, map: !!window.ANGKOR_MAP })));
+  await p.evaluate(() => { location.hash = '#camera'; }); await sleep(3500);
+  await p.click('.shutter'); await sleep(4000);
+  console.log('вердикт без сети:', await verdict(p));
+  console.log('неудачные запросы без сети:', failed.filter(u => !/fonts/.test(u)));
+  await p.screenshot({ path: shot('offline.png') });
+  await b.close();
+})();

@@ -1,0 +1,522 @@
+{
+"angkor-wat": {
+"lat": 13.41249,
+"lon": 103.86659,
+"w": 1115,
+"h": 907,
+"osm": "Angkor Wat",
+"kind": "w"
+},
+"bayon": {
+"lat": 13.44122,
+"lon": 103.85892,
+"w": 123,
+"h": 114,
+"osm": "Bayon",
+"kind": "r"
+},
+"baphuon": {
+"lat": 13.4438,
+"lon": 103.85622,
+"w": 77,
+"h": 72,
+"osm": "Baphuon temple",
+"kind": "w"
+},
+"phimeanakas": {
+"lat": 13.44568,
+"lon": 103.85619,
+"w": 40,
+"h": 31,
+"osm": "Phimeanakas",
+"kind": "w"
+},
+"elephants": {
+"lat": 13.44579,
+"lon": 103.8588,
+"w": 76,
+"h": 325,
+"osm": "Terrace of the Elephants",
+"kind": "r"
+},
+"leper-king": {
+"lat": 13.44767,
+"lon": 103.85889,
+"w": 48,
+"h": 75,
+"osm": "Terrace of the Leper King",
+"kind": "r"
+},
+"south-gate": {
+"lat": 13.42756,
+"lon": 103.85952,
+"w": 28,
+"h": 14,
+"osm": "Angkor Thom South Gate",
+"kind": "w"
+},
+"north-gate": {
+"lat": 13.45489,
+"lon": 103.85903,
+"w": 54,
+"h": 24,
+"osm": "Angkor Thom North Gate",
+"kind": "w"
+},
+"west-gate": {
+"lat": 13.44098,
+"lon": 103.84486,
+"w": 16,
+"h": 38,
+"osm": "Angkor Thom West Gate",
+"kind": "w"
+},
+"east-gate": {
+"lat": 13.44144,
+"lon": 103.87314,
+"w": 12,
+"h": 24,
+"osm": "East gate - Gate of the dead",
+"kind": "w"
+},
+"victory-gate": {
+"lat": 13.44606,
+"lon": 103.87305,
+"w": 13,
+"h": 28,
+"osm": "Victory Gate",
+"kind": "w"
+},
+"prasat-chrung": {
+"lat": 13.42794,
+"lon": 103.8732,
+"w": 17,
+"h": 12,
+"osm": "Prasat Chrung Southeast",
+"kind": "w"
+},
+"thommanon": {
+"lat": 13.44729,
+"lon": 103.87759,
+"w": 24,
+"h": 15,
+"osm": "Thommanon",
+"kind": "w"
+},
+"chau-say-tevoda": {
+"lat": 13.4454,
+"lon": 103.87756,
+"w": 24,
+"h": 15,
+"osm": "Prasat Chau Say Tevoda",
+"kind": "w"
+},
+"ta-keo": {
+"lat": 13.44469,
+"lon": 103.88262,
+"w": 234,
+"h": 197,
+"osm": "Ta Keo",
+"kind": "w"
+},
+"ta-nei": {
+"lat": 13.45246,
+"lon": 103.88549,
+"w": 167,
+"h": 49,
+"osm": "Ta Nei",
+"kind": "r"
+},
+"ta-prohm": {
+"lat": 13.43484,
+"lon": 103.88937,
+"w": 347,
+"h": 331,
+"osm": "Ta Prohm",
+"kind": "r"
+},
+"banteay-kdei": {
+"lat": 13.42996,
+"lon": 103.89864,
+"w": 218,
+"h": 188,
+"osm": "Banteay Kdei",
+"kind": "r"
+},
+"srah-srang": {
+"lat": 13.4309,
+"lon": 103.9069,
+"w": 802,
+"h": 444,
+"osm": "Srah Srang",
+"kind": "r"
+},
+"prasat-kravan": {
+"lat": 13.41969,
+"lon": 103.89988,
+"w": 143,
+"h": 139,
+"osm": "Kravan Temple",
+"kind": "w"
+},
+"bat-chum": {
+"lat": 13.4249,
+"lon": 103.90778,
+"w": 158,
+"h": 142,
+"osm": "Bat Chum",
+"kind": "w"
+},
+"phnom-bakheng": {
+"lat": 13.42377,
+"lon": 103.85615,
+"w": 204,
+"h": 137,
+"osm": "Phnom Bakheng",
+"kind": "w"
+},
+"baksei-chamkrong": {
+"lat": 13.42523,
+"lon": 103.85827,
+"w": 37,
+"h": 33,
+"osm": "Baksei Chamkrong",
+"kind": "w"
+},
+"prasat-bei": {
+"lat": 13.42617,
+"lon": 103.85656,
+"w": 11,
+"h": 28,
+"osm": "Prasat Bei",
+"kind": "w"
+},
+"thma-bay-kaek": {
+"lat": 13.4262,
+"lon": 103.85906,
+"w": 14,
+"h": 14,
+"osm": "Prasat Thma Bay Kaek",
+"kind": "w"
+},
+"preah-khan": {
+"lat": 13.46191,
+"lon": 103.8724,
+"w": 861,
+"h": 695,
+"osm": "Preah Khan",
+"kind": "r"
+},
+"neak-pean": {
+"lat": 13.46324,
+"lon": 103.89485,
+"w": 374,
+"h": 324,
+"osm": "Neak Pean",
+"kind": "w"
+},
+"krol-ko": {
+"lat": 13.46828,
+"lon": 103.89548,
+"w": 119,
+"h": 109,
+"osm": "Krol Ko",
+"kind": "w"
+},
+"ta-som": {
+"lat": 13.46455,
+"lon": 103.91321,
+"w": 254,
+"h": 240,
+"osm": "Ta Som",
+"kind": "w"
+},
+"banteay-prei": {
+"lat": 13.46938,
+"lon": 103.87676,
+"w": 83,
+"h": 65,
+"osm": "Banteay Prei",
+"kind": "r"
+},
+"prasat-prei": {
+"lat": 13.46791,
+"lon": 103.87713,
+"w": 22,
+"h": 15,
+"osm": "Prasat Prei",
+"kind": "w"
+},
+"banteay-thom": {
+"lat": 13.47354,
+"lon": 103.84462,
+"w": 159,
+"h": 162,
+"osm": "Banteay Thom",
+"kind": "w"
+},
+"tonle-snguot": {
+"lat": 13.45962,
+"lon": 103.85884,
+"w": 0,
+"h": 0,
+"osm": "Tonle Sngout temple",
+"kind": "n"
+},
+"east-mebon": {
+"lat": 13.44661,
+"lon": 103.92018,
+"w": 158,
+"h": 157,
+"osm": "East Mebon temple",
+"kind": "w"
+},
+"pre-rup": {
+"lat": 13.43498,
+"lon": 103.92062,
+"w": 151,
+"h": 139,
+"osm": "Pre Rup",
+"kind": "w"
+},
+"east-baray": {
+"lat": 13.44741,
+"lon": 103.92079,
+"w": 7266,
+"h": 2011,
+"osm": "East Baray",
+"kind": "r"
+},
+"leak-neang": {
+"lat": 13.4359,
+"lon": 103.92232,
+"w": 0,
+"h": 0,
+"osm": "Prasat Leak Neang",
+"kind": "n"
+},
+"hospital-chapel": {
+"lat": 13.44531,
+"lon": 103.8808,
+"w": 12,
+"h": 11,
+"osm": "Leak Neang temple;Prasat Leak Neang (Nokor Thom)",
+"kind": "w"
+},
+"kutisvara": {
+"lat": 13.43419,
+"lon": 103.89991,
+"w": 0,
+"h": 0,
+"osm": "Kutisvara temple",
+"kind": "n"
+},
+"royal-palace": {
+"lat": 13.44572,
+"lon": 103.85804,
+"w": 240,
+"h": 507,
+"osm": "Angkor Thom Royal Palace",
+"kind": "r"
+},
+"angkor-museum": {
+"lat": 13.36638,
+"lon": 103.85952,
+"w": 146,
+"h": 103,
+"osm": "Angkor National Museum",
+"kind": "w"
+},
+"banteay-srei": {
+"lat": 13.59894,
+"lon": 103.96305,
+"w": 142,
+"h": 121,
+"osm": "Banteay Srei Temple",
+"kind": "w"
+},
+"banteay-samre": {
+"lat": 13.44214,
+"lon": 103.95914,
+"w": 92,
+"h": 89,
+"osm": "Banteay Samré",
+"kind": "r"
+},
+"bakong": {
+"lat": 13.33585,
+"lon": 103.97425,
+"w": 868,
+"h": 849,
+"osm": "Bakong",
+"kind": "w"
+},
+"preah-ko": {
+"lat": 13.34431,
+"lon": 103.97124,
+"w": 587,
+"h": 652,
+"osm": "Preah Koh",
+"kind": "w"
+},
+"lolei": {
+"lat": 13.35261,
+"lon": 103.97387,
+"w": 140,
+"h": 119,
+"osm": "Lolei Temple",
+"kind": "w"
+},
+"prei-monti": {
+"lat": 13.32808,
+"lon": 103.97154,
+"w": 0,
+"h": 0,
+"osm": "Prasat Prei Monti",
+"kind": "n"
+},
+"kbal-spean": {
+"lat": 13.68601,
+"lon": 104.01594,
+"w": 233,
+"h": 303,
+"osm": "Kbal Spean",
+"kind": "w"
+},
+"phnom-bok": {
+"lat": 13.46617,
+"lon": 103.98331,
+"w": 55,
+"h": 48,
+"osm": "Phnom Bok",
+"kind": "w"
+},
+"chau-srei-vibol": {
+"lat": 13.41817,
+"lon": 104.02208,
+"w": 24,
+"h": 14,
+"osm": "Chau Srei Vibol",
+"kind": "w"
+},
+"west-mebon": {
+"lat": 13.43422,
+"lon": 103.80045,
+"w": 222,
+"h": 183,
+"osm": "West Mebon",
+"kind": "r"
+},
+"ak-yum": {
+"lat": 13.42467,
+"lon": 103.7768,
+"w": 13,
+"h": 13,
+"osm": "Ak Yum",
+"kind": "w"
+},
+"phnom-krom": {
+"lat": 13.28548,
+"lon": 103.81228,
+"w": 58,
+"h": 54,
+"osm": "Phnom Krom",
+"kind": "w"
+},
+"wat-athvea": {
+"lat": 13.32353,
+"lon": 103.84102,
+"w": 65,
+"h": 47,
+"osm": "Wat Athvear",
+"kind": "w"
+},
+"ta-prohm-kel": {
+"lat": 13.41561,
+"lon": 103.85864,
+"w": 6,
+"h": 6,
+"osm": "Ta Prohm Kel",
+"kind": "w"
+},
+"prasat-suor-prat": {
+"lat": 13.44595,
+"lon": 103.86074,
+"w": 67,
+"h": 421,
+"osm": "Prasat Suor Prat",
+"kind": "w"
+},
+"khleangs": {
+"lat": 13.4472,
+"lon": 103.86081,
+"w": 18,
+"h": 71,
+"osm": "North Khleang temple",
+"kind": "r"
+},
+"preah-pithu": {
+"lat": 13.44866,
+"lon": 103.86108,
+"w": 256,
+"h": 174,
+"osm": "Preah Pithu Group",
+"kind": "w"
+},
+"tep-pranam": {
+"lat": 13.44846,
+"lon": 103.85764,
+"w": 31,
+"h": 31,
+"osm": "Tep Pranam",
+"kind": "w"
+},
+"preah-palilay": {
+"lat": 13.449,
+"lon": 103.85523,
+"w": 35,
+"h": 36,
+"osm": "Preah Palilay",
+"kind": "w"
+},
+"vihear-prampil-loveng": {
+"lat": 13.44543,
+"lon": 103.86207,
+"w": 59,
+"h": 17,
+"osm": "Wat Preah Vihear Bram Pi Lveng",
+"kind": "w"
+},
+"mangalartha": {
+"lat": 13.44361,
+"lon": 103.86789,
+"w": 19,
+"h": 18,
+"osm": "Mangalartha",
+"kind": "w"
+},
+"western-prasat-top": {
+"lat": 13.43916,
+"lon": 103.85186,
+"w": 27,
+"h": 24,
+"osm": "Prasat Top West",
+"kind": "w"
+},
+"spean-thma": {
+"lat": 13.44621,
+"lon": 103.8796,
+"w": 0,
+"h": 0,
+"osm": "Spean Thmor bridge",
+"kind": "n"
+},
+"angkor-thom": {
+"lat": 13.44123,
+"lon": 103.85892,
+"w": 3377,
+"h": 3309,
+"osm": "Angkor Thom",
+"kind": "w"
+}
+}
