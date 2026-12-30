@@ -517,7 +517,7 @@
   function note(key, spot, now, who, dx) { let t = notes.get(key); if (!t) notes.set(key, t = { on: false, old: [], a: 0, off: -1e9 }); seat(t, spot, dx || 0); return Object.assign(t, who, { seen: now }); }
   /* раскладка: at(x, y, d, высоты) → точка экрана. Места меток сразу занимаем, чтобы на них не легли названия храмов */
   function layPins(at, placed, B) {
-    const L = whose(), sel = state.pt, now = B.now, out = { at, d: L && L.d, k: L ? L.a : 0, pins: [], sel: null };
+    const L = whose(), sel = state.pt, now = B.now, out = { at, d: L && L.d, k: L ? L.a : 0, pins: [], sel: null, bars: new Set() };
     const put = (d, q) => { const s = at(q.m[0], q.m[1], d, q.h); return s && s[0] > -60 && s[0] < W + 60 && s[1] > -40 && s[1] < H + 40 ? s : null; };
     if (sel) {
       const d = det(sel.id), o = d.list.find(v => v.n === sel.n); roofs(d);
@@ -542,15 +542,19 @@
       const key = 'dot:' + id + ':' + p.n + ':' + p.i, t = notes.get(key), b = [p.x - 8, p.y - 8, p.x + 8, p.y + 8], stay = t && t.on; if (clash(placed, grow(b, stay ? -HOLD : B.moving ? GAP : 0)) || (B.moving && !stay && t && now - t.off < WAIT)) return;
       placed.push(b); note(key, 0, now, { kind: 'dot', id, ns: [p.n], i: p.i, k, txt: String(p.n + 1), dash: L.d.list.find(o => o.n === p.n).parts[p.i].q.a });
     });
-    return out;
+    /* линии рельефов: названия храмов на них не ложатся, а меткам и названиям деталей они не мешают */
+    L.d.list.forEach(o => o.parts.forEach(q => { const p = q.L && trail(at, L.d, q); if (p) for (let i = 1; i < p.length; i++) { const [x, y] = p[i - 1], dx = p[i][0] - x, dy = p[i][1] - y, n = Math.min(200, Math.ceil(Math.hypot(dx, dy) / 12)); for (let j = 0; j <= n; j++) { const u = x + dx * j / (n || 1), v = y + dy * j / (n || 1); if (u > -200 && u < W + 200 && v > -40 && v < H + 40) out.bars.add([u - 4, v - 4, u + 4, v + 4]); } } }));
+    placed.push(...out.bars); return out;
   }
+  /* линия пункта на экране; если часть её за камерой — ничего */
+  function trail(at, d, q) { const w = q.way || [...Array(q.q.g.length / 2)].map((_, i) => [q.q.g[2 * i], q.q.g[2 * i + 1]]), p = w.map(v => at(v[0], v[1], d, q.h)); return p.every(Boolean) ? p : null; }
   const wraps = new Map();
   function wrap(txt) {                               /* название в одну-две строки */
     let r = wraps.get(txt); if (r) return r; const L = ['']; txt.split(' ').forEach(v => { const k = L.length - 1, s = L[k] ? L[k] + ' ' + v : v; if (L[k] && ctx.measureText(s).width > 124) L.push(v); else L[k] = s; });
     if (L.length > 2) { L.length = 2; L[1] += '…'; } r = { L, w: Math.max(...L.map(s => ctx.measureText(s).width)) }; wraps.set(txt, r); return r;
   }
   function drawWay(at, d, q, on) {
-    if (!q.L) return; const w = q.way || [...Array(q.q.g.length / 2)].map((_, i) => [q.q.g[2 * i], q.q.g[2 * i + 1]]), p = w.map(v => at(v[0], v[1], d, q.h)); if (!p.every(Boolean)) return;
+    const p = q.L ? trail(at, d, q) : null; if (!p) return;
     ctx.lineJoin = ctx.lineCap = 'round'; const go = () => { ctx.beginPath(); p.forEach((s, i) => (i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]))); };
     go(); ctx.lineWidth = on ? 9 : 7; ctx.strokeStyle = pal.halo; ctx.stroke(); go(); ctx.lineWidth = on ? 6 : 4; ctx.strokeStyle = pal.accent; if (q.q.a) ctx.setLineDash([7, 7]); ctx.stroke(); ctx.setLineDash([]);
     /* стрелки: в какую сторону идти вдоль рельефа */
@@ -591,6 +595,7 @@
   }
   /* рисуем метки; true — проявление ещё идёт, нужен следующий кадр */
   function drawPins(P, placed, B) {
+    placed = placed.filter(b => !P.bars.has(b));
     const S = P.sel, first = S && S.at[0], tag = first ? plate(S, 13, placed, B) : null, by = { way: [], dot: [], pin: [], name: [] }; let go = false; if (P.d) nameThem(P, placed, B);
     notes.forEach((t, key) => { if (t.seen !== B.now) drop(t, B.now); if (fade(t, B.dt)) go = true; if (!t.on && !t.old.length) { if (B.now - t.off > WAIT) notes.delete(key); } else if (by[t.kind]) by[t.kind].push(t); });
     /* где метка сейчас: гаснущие тоже едут вместе с храмом */
