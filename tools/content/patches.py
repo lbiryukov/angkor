@@ -44,7 +44,6 @@ def verified(o, oid):
         if e["id"] != oid or (e["persee"] and not USE_PERSEE): continue
         m = re.match(r'"(\w+)": ?(.*)$', e["new"], re.S) if re.match(r'"\w+":', e["old"]) else None
         if m and oid != "_base": o[m.group(1)] = json.loads(m.group(2)); continue
-        if m: next(r for r in o["routes"] if r["id"] == "grand")[m.group(1)] = json.loads(m.group(2)); continue
         new, n = sub(o, e["old"], e["new"])
         if n != 1: print("  ПРАВКА НЕ ЛЕГЛА", oid, n, e["old"][:50])
         o.update(new)
@@ -57,11 +56,6 @@ def status(o):
     if not n: return
     unc = [u for u in o.get("uncertain", []) if not STALE.search(u)]
     o["uncertain"] = ["Текст написан моделью, в декабре 2026 года сверен по открытым источникам. Проверено утверждений: %d. Подтвердились %d, ошибочны или устарели %d, источники расходятся по %d, не удалось подтвердить %d." % (n, c.get("confirmed", 0), c.get("wrong", 0), c.get("disputed", 0), c.get("unverified", 0))] + unc
-def routes(base):
-    """Большой круг теперь начинается в 7:00, полчаса взяты из обеда, чтобы успеть на Бакхенг к 16:30."""
-    st = next(r for r in base["routes"] if r["id"] == "grand")["stops"]
-    next(s for s in st if s.get("label", "").startswith("Обед"))["min"] = 150
-    b = next(s for s in st if s.get("id") == "phnom-bakheng"); b["note"] = "Подъём пешком занимает 15–20 минут. Число людей наверху могут ограничить."
 def apply(objs):
     for i, x in objs.items():
         verified(x, i); status(x); hours(x)

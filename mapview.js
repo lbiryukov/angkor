@@ -25,7 +25,7 @@
     ['wline', 'ra', 'rb', 'rc', 'rd', 'wall', 'bld'].forEach(k => { LY[k] = (src[k] || []).map(dec); });
     ['forest', 'water'].forEach(k => { LY[k] = (src[k] || []).map(rings => { const rs = rings.map(dec); return { rings: rs, b: rs[0].b }; }); });
     LY.routes = {};
-    Object.keys(MAPD.routes || {}).forEach(id => { LY.routes[id] = MAPD.routes[id].map(l => { const d = dec(l.p); return { from: l.a, to: l.b, walk: l.walk, p: d.p, b: d.b }; }); });
+    Object.keys(MAPD.routes || {}).forEach(id => { LY.routes[id] = MAPD.routes[id].filter(l => l.p).map(l => { const d = dec(l.p); return { from: l.a, to: l.b, walk: l.walk, p: d.p, b: d.b }; }); });
   }
   const marks = T.filter(t => !t.geo).map(t => ({ t, x: X(t.lon), y: Y(t.lat) }));
   /* подписи без значка: город и большие водоёмы */
@@ -57,10 +57,13 @@
     view.z = Math.max(zmin, Math.min(5, view.z));
     view.cx = Math.max(BOUNDS[0], Math.min(BOUNDS[2], view.cx)); view.cy = Math.max(BOUNDS[1], Math.min(BOUNDS[3], view.cy));
   }
-  function fit(b, pad) {
+  const TOP = 100;   /* сколько пикселей сверху занимают кнопки маршрута и плашка */
+  function fit(b, pad, top) {
     if (!W) return;
-    view.z = Math.min(W / (b[2] - b[0]), H / (b[3] - b[1])) / (pad || 1.1);
-    view.cx = (b[0] + b[2]) / 2; view.cy = (b[1] + b[3]) / 2; redraw();
+    const t = top || 0;
+    view.z = Math.min(W / (b[2] - b[0]), (H - t) / (b[3] - b[1])) / (pad || 1.1);
+    const edge = (H - (b[3] - b[1]) * view.z) / 2;   /* верхний край области, если её просто отцентровать */
+    view.cx = (b[0] + b[2]) / 2; view.cy = (b[1] + b[3]) / 2 + (t ? Math.max(0, t + 14 - edge) / view.z : 0); redraw();
   }
   function zoomAt(px, py, f) {
     const wx = view.cx + (px - W / 2) / view.z, wy = view.cy - (py - H / 2) / view.z;
@@ -72,7 +75,7 @@
     const r = cv.getBoundingClientRect(); if (!r.width || !r.height) return;
     dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     if (r.width !== W || r.height !== H) { W = r.width; H = r.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
-    if (!fitted) { fitted = true; const rt = routeBox(); fit(rt || CORE, rt ? 1.25 : 1.04); }
+    if (!fitted) { fitted = true; const rt = routeBox(); fit(rt || CORE, rt ? 1.2 : 1.04, rt ? TOP : 0); }
     redraw();
   }
   function redraw() { if (!raf && inited) raf = requestAnimationFrame(() => { raf = 0; draw(); }); }
@@ -146,10 +149,10 @@
 
   /* ---------- маршрут ---------- */
   let routeId = store.get('mapRoute', null);
-  if (routeId === null) { const r0 = AG.D.routes[Math.min(AG.D.routes.length - 1, store.get('route', 0))]; routeId = r0 ? r0.id : ''; }
+  if (routeId === null || routeId && !AG.D.routes.some(r => r.id === routeId)) { const r0 = AG.D.routes[Math.min(AG.D.routes.length - 1, store.get('route', 0))]; routeId = r0 ? r0.id : ''; }
   function routeStops() {
-    const legs = LY.routes[routeId] || [], ids = [];
-    legs.forEach((l, i) => { if (i === 0 && l.from) ids.push(l.from); if (l.to) ids.push(l.to); });
+    const legs = MAPD.routes[routeId] || [], ids = [];
+    legs.forEach((l, i) => { if (i === 0 && l.a) ids.push(l.a); if (l.b) ids.push(l.b); });
     return ids.filter((id, i) => byId[id] && ids.indexOf(id) === i);
   }
   function routeBox() {
@@ -171,16 +174,16 @@
     const info = $('#routeinfo'), legs = MAPD.routes[routeId];
     info.hidden = !legs;
     if (legs) {
-      const R = AG.D.routes.find(r => r.id === routeId), km = legs.reduce((s, l) => s + l.km, 0);
+      const R = AG.D.routes.find(r => r.id === routeId), km = legs.reduce((s, l) => s + (l.km || 0), 0), off = legs.some(l => l.off);
       const n = routeStops().length, w = n % 10 === 1 && n % 100 !== 11 ? 'остановка' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'остановки' : 'остановок';
-      info.textContent = (R ? R.name : '') + ' · ' + AG.fmtDist(km * 1000) + ' · ' + n + ' ' + w;
+      info.textContent = (R ? R.name : '') + ' · ' + AG.fmtDist(km * 1000) + (off ? ' плюс дорога за краем карты' : '') + ' · ' + n + ' ' + w;
     }
   }
   function setRoute(id, doFit) {
     routeId = id || ''; store.set('mapRoute', routeId);
     const ri = AG.D.routes.findIndex(r => r.id === routeId); if (ri >= 0) store.set('route', ri);
     paintRouteBar();
-    if (doFit) { fitted = true; const b = routeBox(); if (b && W) fit(b, 1.25); }
+    if (doFit) { fitted = true; const b = routeBox(); if (b && W) fit(b, 1.2, TOP); }
     redraw();
   }
 
@@ -332,7 +335,7 @@
     $('#z-in').addEventListener('click', () => zoomAt(W / 2, H / 2, 1.7));
     $('#z-out').addEventListener('click', () => zoomAt(W / 2, H / 2, 1 / 1.7));
     let wide = false;
-    $('#z-fit').addEventListener('click', () => { wide = !wide; fit(wide ? BOUNDS : (routeBox() || CORE), wide ? 1.02 : routeBox() ? 1.25 : 1.04); });
+    $('#z-fit').addEventListener('click', () => { wide = !wide; fit(wide ? BOUNDS : (routeBox() || CORE), wide ? 1.02 : routeBox() ? 1.2 : 1.04, !wide && routeBox() ? TOP : 0); });
     $('#z-me').addEventListener('click', () => { const p = AG.pos(); if (p && onMap(p)) center(p, 900); });
     $('#kingchip').addEventListener('click', () => setKing(null));
     window.addEventListener('resize', resize);

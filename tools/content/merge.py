@@ -3,7 +3,7 @@ import os as _os; _os.chdir(_os.path.dirname(_os.path.abspath(__file__)))  # п�
 import json, glob, os, re, sys, math
 import patches
 base = json.load(open("base.json", encoding="utf-8"))
-patches.verified(base, "_base"); patches.routes(base)
+patches.verified(base, "_base")
 cent = json.load(open("../map/osm_centroids.json", encoding="utf-8")) if os.path.exists("../map/osm_centroids.json") else {}
 objs = {t["id"]: t for t in base["temples"]}
 order = [t["id"] for t in base["temples"]]
@@ -60,18 +60,9 @@ for o in objs.values():
 ids = sorted(objs, key=lambda i: (G_ORDER.index(objs[i]["group"]), 0 if i in ("angkor-wat", "angkor-thom") else 1, order.index(i) if objs[i].get("tier", 3) <= 2 or i in base_ids else 999, objs[i]["tier"], objs[i]["name"]) if (base_ids := set(t["id"] for t in base["temples"])) else 0)
 # маршруты и лента
 routes = base["routes"]
-tabs = {"small": "Малый круг", "grand": "Большой круг", "far": "Дальние"}
 for r in routes:
-    r["tab"] = tabs.get(r["id"], r["name"])
-    if r["id"] == "far" and r["stops"][0].get("label", "").startswith("Дорога"):
-        r["stops"][0] = {"label": "Выезд из Сием-Рипа", "min": 0}
     for s in r["stops"]:
-        if s.get("id") and s["id"] not in objs: print("маршрут: нет объекта", s["id"])
-for r in routes:
-    if r["id"] == "small" and "chau-say-tevoda" in objs and not any(s.get("id") == "chau-say-tevoda" for s in r["stops"]):
-        k = next(i for i, s in enumerate(r["stops"]) if s.get("id") == "thommanon")
-        r["stops"][k]["min"] = 20; r["stops"][k]["go"] = 3
-        r["stops"].insert(k + 1, {"id": "chau-say-tevoda", "min": 15, "opt": True, "go": 5})
+        if s.get("id") and s["id"] not in objs: print("маршрут: нет объекта", r["id"], s["id"])
 tl = base["timeline"]
 for e in tl:
     if e.get("name") == "Столица в Кох Кере":
@@ -83,7 +74,7 @@ out = {"temples": [objs[i] for i in ids], "timeline": tl, "routes": routes, "che
 js = "/* Данные путеводителя по Ангкору. Файл собран скриптом из текстов и координат OpenStreetMap. */\nwindow.ANGKOR = " + json.dumps(out, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c") + ";\n"
 open("../../data.js", "w", encoding="utf-8").write(js)
 json.dump({"objects": [{"id": o["id"], "lat": o["lat"], "lon": o["lon"], "r": o.get("r", 100)} for o in out["temples"]],
-           "routes": [{"id": r["id"], "stops": [{"id": s.get("id"), "label": s.get("label")} for s in r["stops"]]} for r in routes]}, open("../map/objects.json", "w"), ensure_ascii=False)
+           "routes": [{"id": r["id"], "stops": [{k: s.get(k) for k in ("id", "label", "in") if k != "in" or k in s} for s in r["stops"]]} for r in routes]}, open("../map/objects.json", "w"), ensure_ascii=False)
 tot = sum(words(o) for o in out["temples"])
 print("объектов %d, из субагентов %d, слов в «Подробно» %d, data.js %d КБ" % (len(out["temples"]), len(report), tot, len(js.encode("utf-8")) // 1024))
 for r in report: print("   %-26s %5d слов %3d пунктов" % r)
