@@ -110,6 +110,7 @@ o=vec4(mix(c,u_fog,smoothstep(u_fx.x,u_fx.y,v_w)),al);}`;
   const SY = [SUN[1] * SX[2] - SUN[2] * SX[1], SUN[2] * SX[0] - SUN[0] * SX[2], SUN[0] * SX[1] - SUN[1] * SX[0]];
   const MIN = { 1: 60, 2: 42, 3: 31, 4: 23 };                /* поперечник модели на экране, пикс., не меньше */
   const FROM = { 1: 0, 2: 0.017, 3: 0.045, 4: 0.1 };          /* с какого масштаба (пикс. на метр) показываем места этой важности */
+  const NOSE = [[[12.4, 0], [-8.1, 9.2], [-4.6, 0], [-8.1, -9.2]], [[8.4, 0], [-5.6, 6.4], [-2.9, 0], [-5.6, -6.4]]];   /* стрелка маршрута носом по x, пикс.: светлая кайма и тело цвета линии */
   const CELL = 32;                                           /* клетка сетки леса и просек, м */
 
   function create(cv, LY, BOUNDS) {
@@ -148,7 +149,7 @@ o=vec4(mix(c,u_fog,smoothstep(u_fx.x,u_fx.y,v_w)),al);}`;
       for (let k = 0; k < n; k++) for (let j = 0; j < 3; j++) { f[k * 5 + j] = d.p[k * 3 + j]; s[k * 20 + 12 + j] = d.n[k * 3 + j]; u[k * 20 + 16 + j] = d.c[k * 3 + j]; }
       return vao(b, [[0, 3, gl.FLOAT, false, 0], [1, 3, gl.BYTE, true, 12], [2, 3, gl.UNSIGNED_BYTE, true, 16]], index(d.i), 20);
     }
-    const draw1 = b => { gl.bindVertexArray(b.v); gl.drawElements(gl.TRIANGLES, b.n, b.t, 0); };
+    const draw1 = b => { gl.bindVertexArray(b.v); gl.drawElements(gl.TRIANGLES, b.n, b.t, b.o || 0); };
 
     /* многоугольники с дырками рисуем через трафарет, поэтому хватает веера из первой точки */
     function fans(list) {
@@ -174,6 +175,15 @@ o=vec4(mix(c,u_fog,smoothstep(u_fx.x,u_fx.y,v_w)),al);}`;
         }
       });
       return vao(new Float32Array(V), [[0, 2, gl.FLOAT, false, 0], [1, 2, gl.FLOAT, false, 8], [2, 2, gl.FLOAT, false, 16]], index(I), 24);
+    }
+    /* стрелки маршрута: у каждой кайма и тело. Их немного, поэтому собираем заново каждый кадр */
+    function arrows(list) {
+      const F = G.flow || (G.flow = { v: gl.createVertexArray(), p: gl.createBuffer(), i: gl.createBuffer() }), V = new Float32Array(list.length * 48), I = new Uint16Array(list.length * 12), half = list.length * 6; let n = 0;
+      list.forEach((h, k) => NOSE.forEach((q, e) => {
+        q.forEach(a => { V.set([h[0], h[1], (h[2] * a[0] - h[3] * a[1]) * h[4], (h[3] * a[0] + h[2] * a[1]) * h[4], 0, 0], n); n += 6; }); const b = k * 8 + e * 4; I.set([b, b + 1, b + 2, b, b + 2, b + 3], e * half + k * 6);
+      }));
+      gl.bindVertexArray(F.v); gl.bindBuffer(gl.ARRAY_BUFFER, F.p); gl.bufferData(gl.ARRAY_BUFFER, V, gl.DYNAMIC_DRAW); [0, 1, 2].forEach(a => { gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 24, a * 8); });
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, F.i); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I, gl.DYNAMIC_DRAW); gl.bindVertexArray(null); return [0, 1].map(e => ({ v: F.v, n: half, t: gl.UNSIGNED_SHORT, o: e * half * 2 }));
     }
     /* стены и постройки, поднятые над планом */
     function extruded() {
@@ -464,7 +474,7 @@ o=vec4(mix(c,u_fog,smoothstep(u_fx.x,u_fx.y,v_w)),al);}`;
       const wa = cl(11 * z, 2.4, 11), wb = cl(8 * z, 1.5, 8), wc = cl(5.5 * z, 1, 6);
       if (z >= 0.07) line(G.rc, p.raC, wc + 1.4); if (z >= 0.018) line(G.rb, p.raC, wb + 1.6); line(G.ra, p.raC, wa + 1.8); if (z >= 0.07) line(G.rc, p.rc, wc); if (z >= 0.018) line(G.rb, p.rb, wb); line(G.ra, p.ra, wa); if (z >= 0.3) line(G.rd, p.foot, cl(2.2 * z, 1, 2.6), [5, 4]);
       line(G.wall, p.wall, cl(3 * z, 1.3, 4));
-      const R = G.routes[o.route], acc = o.accent, route = al => { if (!R) return; if (al == null) { line(R.drive, p.line, 7.6); line(R.walk, p.line, 6); } line(R.drive, acc, 4.4, null, al); line(R.walk, acc, 3.2, [5, 4.5], al); }; route();
+      const R = G.routes[o.route], acc = o.accent, F = R ? arrows(o.heads) : null, route = al => { if (!R) return; if (al == null) { line(R.drive, p.line, 7.6); line(R.walk, p.line, 6); } line(R.drive, acc, 4.4, null, al); line(R.walk, acc, 3.2, [5, 4.5], al); if (al == null) line(F[0], p.line, 2); line(F[1], acc, 2, null, al); }; route();
       const sel = items.find(i => i.sel && i.g > 0.02), high = sel && sel.hill >= 0 && !(sel.mound > 0.5), ring = () => spot(5, sel.x, sel.y, Math.max(sel.m.flat ? sel.m.size * 0.6 : sel.size * sel.k * (sel.mound > 0.5 ? 0.95 : 0.74), 17 / z) * smooth(0, 1, sel.g), acc, [q, 0, 0], high ? sel.z + 0.6 : 0, p.line); if (sel && !high) ring();
       cover(3, p.shadow, [p.shA, 0, 0]); gl.disable(gl.BLEND);
 
@@ -521,5 +531,5 @@ o=vec4(mix(c,u_fog,smoothstep(u_fx.x,u_fx.y,v_w)),al);}`;
     return api;
   }
 
-  AG.scene = { create, camera, project, unproject };
+  AG.scene = { create, camera, project, unproject, HEAD: NOSE };
 })();
