@@ -1,0 +1,60 @@
+// Жесты на карте настоящими касаниями: node touch.js [жесты|выбор] [имя.png]; без слова — всё подряд.
+// Жесты: сдвиг, приближение, поворот и наклон двумя пальцами, двойное касание, компас. Выбор: карточка на карте, описание, слои.
+const { BASE, shot, open, sleep } = require('./common');
+(async () => {
+  const only = ['жесты', 'выбор'].includes(process.argv[2]) ? process.argv[2] : null, name = process.argv[only ? 3 : 2] || 'touch.png';
+  const { b, p } = await open(); const cdp = await p.createCDPSession(); let bad = 0; await p.setViewport({ width: 390, height: 780, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  await p.goto(BASE + '/index.html#map', { waitUntil: 'load' });
+  const calm = () => p.waitForFunction(() => { const d = AG.map.debug(); return !d.busy && (!d.stats || d.stats.ready); }, { timeout: 90000, polling: 100 });
+  const view = () => p.evaluate(() => { const d = AG.map.debug(); return Object.assign({ layer: d.layer }, d.view); });
+  const top = await p.evaluate(() => document.querySelector('#map').getBoundingClientRect().top);
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((q, i) => ({ x: q[0], y: q[1] + top, id: i })) });
+  const move = async (from, path, n = 14) => { await touch('touchStart', from); for (let i = 1; i <= n; i++) { await touch('touchMove', path(i / n)); await sleep(16); } await sleep(120); await touch('touchEnd', []); await sleep(60); await calm(); };
+  const tap = async (x, y, n = 1) => { for (let i = 0; i < n; i++) { await touch('touchStart', [[x, y]]); await sleep(30); await touch('touchEnd', []); await sleep(70); } await sleep(150); await calm(); };
+  const line = (a, z) => t => a.map((q, k) => [q[0] + (z[k][0] - q[0]) * t, q[1] + (z[k][1] - q[1]) * t]);
+  const under = (x, y) => p.evaluate((x, y) => { const d = AG.map.debug(), S = AG.scene; return S.unproject(S.camera(d.view, d.W, d.H), x, y); }, x, y);
+  const onScreen = id => p.evaluate(id => { const d = AG.map.debug(), S = AG.scene, m = AG.models.M[id]; return S.project(S.camera(d.view, d.W, d.H), m.at[0], m.at[1], 0); }, id);
+  const near = (a, z, e) => Math.abs(a - z) <= e, say = (name, ok, info) => { if (!ok) bad++; console.log((ok ? '✓ ' : '✗ ') + name + ' — ' + info); };
+  await calm(); let v = await view(), w, g, q;
+  say('слой по умолчанию', v.layer === '3d', v.layer);
+  const button = async sel => { const r = await p.evaluate(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, sel); return [r[0], r[1] - top]; };
+
+  if (only !== 'выбор') {
+  g = await under(200, 420); await move([[200, 420]], line([[200, 420]], [[120, 340]])); q = await under(120, 340); w = await view();
+  say('сдвиг одним пальцем', Math.hypot(g[0] - q[0], g[1] - q[1]) * w.z < 14 && near(v.rot, w.rot, .01), 'точка под пальцем ушла на ' + (Math.hypot(g[0] - q[0], g[1] - q[1]) * w.z).toFixed(1) + ' px');
+
+  v = await view(); g = await under(180, 380); await move([[150, 380], [210, 380]], line([[150, 380], [210, 380]], [[90, 380], [270, 380]])); w = await view(); q = await under(180, 380);
+  say('разведение пальцев втрое', near(w.z / v.z, 2.75, .35) && near(w.rot, v.rot, .5) && near(w.tilt, v.tilt, .5), 'масштаб ×' + (w.z / v.z).toFixed(2) + ', середина ушла на ' + (Math.hypot(g[0] - q[0], g[1] - q[1]) * w.z).toFixed(1) + ' px');
+
+  v = await view(); const arc = t => { const a = t * Math.PI / 3; return [[180 - 80 * Math.cos(a), 380 - 80 * Math.sin(a)], [180 + 80 * Math.cos(a), 380 + 80 * Math.sin(a)]]; };
+  await move(arc(0), arc, 24); w = await view(); q = ((v.rot - w.rot + 540) % 360) - 180;
+  say('поворот двумя пальцами на 60°', near(q, 60, 14) && near(w.z / v.z, 1, .06), 'карта повернулась на ' + q.toFixed(0) + '°');
+
+  v = await view(); await move([[130, 480], [230, 480]], line([[130, 480], [230, 480]], [[130, 420], [230, 420]])); w = await view();
+  say('наклон: два пальца вверх', w.tilt > v.tilt + 8 && near(w.z, v.z, v.z * .01) && near(w.rot, v.rot, .01), v.tilt.toFixed(0) + '° → ' + w.tilt.toFixed(0) + '°');
+  v = w; await move([[130, 300], [230, 300]], line([[130, 300], [230, 300]], [[130, 440], [230, 440]])); w = await view();
+  say('наклон: два пальца вниз', w.tilt < v.tilt - 20, v.tilt.toFixed(0) + '° → ' + w.tilt.toFixed(0) + '°');
+
+  v = await view(); await tap(200, 300, 2); w = await view(); say('двойное касание', near(w.z / v.z, 2, .1), 'масштаб ×' + (w.z / v.z).toFixed(2));
+  v = await view(); await touch('touchStart', [[150, 400]]); await touch('touchStart', [[150, 400], [240, 400]]); await sleep(60); await touch('touchEnd', [[150, 400]]); await sleep(20); await touch('touchEnd', []); await sleep(200); await calm(); w = await view(); say('касание двумя пальцами', near(w.z / v.z, .5, .05), 'масштаб ×' + (w.z / v.z).toFixed(2));
+
+  q = await button('#z-north'); await move([q], line([q], [[q[0] - 60, q[1]]])); v = await view(); await tap(q[0], q[1]); await sleep(700); await calm(); w = await view();
+  say('компас', near(w.rot, 0, .2), 'поворот ' + v.rot.toFixed(0) + '° → ' + w.rot.toFixed(0) + '°');
+  }
+
+  if (only !== 'жесты') {
+  await p.evaluate(() => { const v = AG.map.debug().view; Object.assign(v, { cx: 400, cy: -1500, z: .09, rot: -18, tilt: 52 }); AG.map.redraw(); }); await sleep(500); await calm();
+  q = await onScreen('angkor-wat'); await tap(q[0], q[1] - 8); await sleep(500); await calm();
+  const card = () => p.evaluate(() => { const c = document.querySelector('#mapcard'); return c.hidden ? null : { t: c.querySelector('h3').textContent, h: Math.round(c.getBoundingClientRect().height) }; });
+  g = await card(); say('касание храма открывает карточку', g && g.t === 'Ангкор-Ват', JSON.stringify(g)); await p.screenshot({ path: shot(name) });
+  q = await onScreen('angkor-wat'); await tap(q[0], q[1] - 8); await sleep(450); g = await p.evaluate(() => { const o = AG.state.open; AG.closeSheet(); return o; }); say('второе касание того же храма открывает описание', g === 'angkor-wat', JSON.stringify(g)); await sleep(300);
+  q = await button('#mapcard h3'); await move([q], line([q], [[q[0] - 90, q[1]]]), 6); await sleep(600); await calm(); g = await card(); say('карточка: в сторону — следующая остановка', g && g.t === 'Южные ворота', JSON.stringify(g));
+  q = await button('#mapcard .btn'); await tap(q[0], q[1]); g = await p.evaluate(() => ({ open: AG.state.open, title: (document.querySelector('#sheet .title') || {}).textContent, txt: Math.round((document.querySelector('#sheet .txt') || document.body).getBoundingClientRect().top) }));
+  say('«Описание» открывает полную карточку', g.open === 'south-gate', JSON.stringify(g));
+  await p.evaluate(() => AG.closeSheet()); await sleep(300); q = await button('#mapcard h3'); await move([q], line([q], [[q[0], q[1] + 60]]), 6); g = await card(); say('карточка: вниз — закрыть', !g, JSON.stringify(g)); await sleep(400);   /* кнопки плавно опускаются на место */
+
+  q = await button('#z-layer'); await tap(q[0], q[1]); await sleep(900); await calm(); w = await view(); say('переключение на план', w.layer === 'plan' && w.rot === 0 && w.tilt === 0, JSON.stringify(w));
+  q = await button('#z-layer'); await tap(q[0], q[1]); await sleep(900); await calm(); w = await view(); say('и обратно в 3D', w.layer === '3d' && w.tilt > 40, JSON.stringify(w));
+  }
+  console.log(bad ? 'Не прошло: ' + bad : 'Всё прошло'); await b.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('СБОЙ', e.message); process.exit(1); });
