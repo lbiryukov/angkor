@@ -32,7 +32,7 @@
     ['wline', 'ra', 'rb', 'rc', 'rd', 'wall', 'bld'].forEach(k => { LY[k] = (src[k] || []).map(dec); });
     ['forest', 'water'].forEach(k => { LY[k] = (src[k] || []).map(rings => { const rs = rings.map(dec); return { rings: rs, b: rs[0].b }; }); });
     LY.routes = {};
-    Object.keys(MAPD.routes || {}).forEach(id => { LY.routes[id] = MAPD.routes[id].map(l => { const d = dec(l.p); return { from: l.a, to: l.b, walk: l.walk, p: d.p, b: d.b }; }); });
+    Object.keys(MAPD.routes || {}).forEach(id => { LY.routes[id] = MAPD.routes[id].filter(l => l.p).map(l => { const d = dec(l.p); return { from: l.a, to: l.b, walk: l.walk, p: d.p, b: d.b }; }); });
   }
   const marks = T.filter(t => !t.geo).map(t => ({ t, x: X(t.lon), y: Y(t.lat) }));
   /* подписи без значка: город и большие водоёмы; у мест из списка они тоже нажимаются */
@@ -190,10 +190,10 @@
 
   /* ---------- маршрут ---------- */
   let routeId = store.get('mapRoute', null);
-  if (routeId === null) { const r0 = AG.D.routes[Math.min(AG.D.routes.length - 1, store.get('route', 0))]; routeId = r0 ? r0.id : ''; }
+  if (routeId === null || routeId && !AG.D.routes.some(r => r.id === routeId)) { const r0 = AG.D.routes[Math.min(AG.D.routes.length - 1, store.get('route', 0))]; routeId = r0 ? r0.id : ''; }
   function routeStops() {
-    const legs = LY.routes[routeId] || [], ids = [];
-    legs.forEach((l, i) => { if (i === 0 && l.from) ids.push(l.from); if (l.to) ids.push(l.to); });
+    const legs = MAPD.routes[routeId] || [], ids = [];
+    legs.forEach((l, i) => { if (i === 0 && l.a) ids.push(l.a); if (l.b) ids.push(l.b); });
     return ids.filter((id, i) => byId[id] && ids.indexOf(id) === i);
   }
   function routeBox() {
@@ -216,9 +216,9 @@
     const info = $('#routeinfo'), legs = MAPD.routes[routeId];
     info.hidden = !legs;
     if (legs) {
-      const R = AG.D.routes.find(r => r.id === routeId), km = legs.reduce((s, l) => s + l.km, 0);
+      const R = AG.D.routes.find(r => r.id === routeId), km = legs.reduce((s, l) => s + (l.km || 0), 0), off = legs.some(l => l.off);
       const n = routeStops().length, w = n % 10 === 1 && n % 100 !== 11 ? 'остановка' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'остановки' : 'остановок';
-      info.textContent = (R ? R.name : '') + ' · ' + AG.fmtDist(km * 1000) + ' · ' + n + ' ' + w;
+      info.textContent = (R ? R.name : '') + ' · ' + AG.fmtDist(km * 1000) + (off ? ' плюс дорога за краем карты' : '') + ' · ' + n + ' ' + w;
     }
   }
   function setRoute(id, doFit) {

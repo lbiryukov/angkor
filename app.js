@@ -448,6 +448,7 @@
   }
 
   /* ---------- день ---------- */
+  const BIKE_KMH = 13;   /* спокойный темп по ровной дороге, оценка */
   const START_OPTS = [285, 300, 330, 360, 390, 420, 450, 480, 540];
   const routable = sp => (sp.id && byId[sp.id]) || (sp.label && sp.label.includes('Сием-Рип'));
   /* Время и расстояние между двумя остановками маршрута по дорогам (из данных карты); null, если посчитать нельзя. */
@@ -456,7 +457,10 @@
     const seq = R.stops.filter(routable), ia = seq.indexOf(a), ib = seq.indexOf(b);
     if (ia < 0 || ib <= ia || ib - 1 >= legs.length) return null;
     let min = 0, km = 0, walk = true;
-    for (let i = ia; i < ib; i++) { min += legs[i].min; km += legs[i].km; walk = walk && legs[i].walk; }
+    for (let i = ia; i < ib; i++) {
+      if (legs[i].off) return null;   /* точка за краем карты */
+      min += legs[i].min; km += legs[i].km; walk = walk && legs[i].walk;
+    }
     return { min, km, walk };
   }
   function renderDay() {
@@ -476,20 +480,26 @@
     let t = start, totalKm = 0; const rows = [];
     stops.forEach((sp, i) => {
       const tm = sp.id ? byId[sp.id] : null; const warn = [];
-      if (tm && tm.open != null && t < tm.open) { warn.push('Открывается в ' + fmtTime(tm.open) + ', придётся подождать.'); t = tm.open; }
+      if (sp.at != null) t = Math.max(t, sp.at);   /* at — время из плана: раньше него не начинаем */
+      if (tm && tm.open != null && t < tm.open) {
+        if (sp.at != null) warn.push('По сайту APSARA открывается в ' + fmtTime(tm.open) + ', путеводители пишут 6:00. Уточни в кассе.');
+        else { warn.push('Открывается в ' + fmtTime(tm.open) + ', придётся подождать.'); t = tm.open; }
+      }
       const arr = t;
-      if (sp.sun === 'rise' && arr > sun.rise - 45) warn.push('Рассвет в ' + fmtTime(sun.rise) + '. Чтобы занять место, приезжай к ' + fmtTime(sun.rise - 65) + '.');
+      if (sp.sun === 'rise' && sp.id === 'angkor-wat' && arr > sun.rise - 45) warn.push('Рассвет в ' + fmtTime(sun.rise) + '. Чтобы занять место, приезжай к ' + fmtTime(sun.rise - 65) + '.');
+      else if (sp.sun === 'rise' && arr > sun.rise) warn.push('Рассвет в ' + fmtTime(sun.rise) + ', ты не успеваешь.');
       if (sp.sun === 'set') {
-        if (arr > sun.set - 30) warn.push('Закат в ' + fmtTime(sun.set) + ', ты не успеваешь. Сократи маршрут или выезжай раньше.');
+        if (arr > sun.set - 15) warn.push('Закат в ' + fmtTime(sun.set) + ', ты не успеваешь. Сократи маршрут или выезжай раньше.');
         else if (sp.id === 'phnom-bakheng' && arr > 16 * 60 + 30) warn.push('После 16:30 наверх могут уже не пустить: число людей там ограничивали.');
         else if (arr < sun.set - 150) warn.push('До заката больше двух с половиной часов. Выезжай позже или добавь остановку.');
       }
       if (tm && tm.close != null && arr + sp.min > tm.close + 5 && sp.sun !== 'set') warn.push('Закрывается в ' + fmtTime(tm.close) + ', времени не хватит.');
       t = arr + sp.min; if (sp.sun === 'set') t = Math.max(t, sun.set + 10);
       const nx = stops[i + 1], leg = nx ? legBetween(R, sp, nx) : null;
-      const goMin = !nx ? 0 : leg ? leg.min : (sp.go || 0);
+      const bike = sp.bike && leg && !leg.walk;
+      const goMin = !nx ? 0 : bike ? Math.round(leg.km / BIKE_KMH * 60) : leg ? leg.min : (sp.go || 0);
       if (leg) totalKm += leg.km;
-      rows.push({ sp, tm, arr, warn, leg, goMin, last: !nx });
+      rows.push({ sp, tm, arr, warn, leg, goMin, bike, last: !nx });
       t += goMin;
     });
     const end = t;
@@ -502,7 +512,7 @@
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Маршрут дня' }, D.routes.map((r, i) => h('button', { type: 'button', 'aria-pressed': String(i === ri), onclick: () => { store.set('route', i); renderDay(); } }, r.tab || r.name))),
       h('p', { class: 'small muted', text: R.name + '. ' + R.sub + '.' }),
       h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:8px' }, sel,
-        h('button', { class: 'btn' + (mainOnly ? ' on' : ''), type: 'button', 'aria-pressed': String(mainOnly), onclick: () => { store.set('mainOnly', !mainOnly); renderDay(); } }, mainOnly ? '✓ Только главное' : 'Только главное')),
+        !R.stops.some(sp => sp.opt) ? null : h('button', { class: 'btn' + (mainOnly ? ' on' : ''), type: 'button', 'aria-pressed': String(mainOnly), onclick: () => { store.set('mainOnly', !mainOnly); renderDay(); } }, mainOnly ? '✓ Только главное' : 'Только главное')),
       h('div', { class: 'row-btns' }, h('button', { class: 'btn primary', type: 'button', onclick: () => { AG.map.setRoute(R.id, true); go('map'); } }, 'Показать на карте')),
       h('div', { class: 'sched' }, rows.map(r => h('div', { class: 'stop' + (r.tm ? '' : ' rest') + (r.tm && visited[r.tm.id] ? ' vis' : '') },
         h('div', { class: 'tm', text: fmtTime(r.arr) }),
@@ -510,8 +520,8 @@
           r.tm ? h('button', { class: 'nm', type: 'button', onclick: () => openTemple(r.tm.id) }, r.tm.name) : h('div', { class: 'nm', text: r.sp.label }),
           r.sp.min ? h('div', { class: 'nt', text: '≈ ' + fmtDur(r.sp.min) + (r.sp.opt ? ' · можно пропустить' : '') + (r.sp.note ? ' · ' + r.sp.note : '') }) : null,
           r.warn.map(w => h('div', { class: 'warn', text: w })),
-          !r.last && r.goMin ? h('div', { class: 'nt', text: '↓ ' + (r.leg ? (r.leg.walk ? 'пешком ' : 'ехать ') + fmtDist(r.leg.km * 1000) + ', ≈ ' + r.goMin + ' мин' : 'дорога ≈ ' + r.goMin + ' мин') }) : null)))),
-      h('p', { class: 'small muted', text: 'Конец около ' + fmtTime(end) + ', всего ≈ ' + fmtDur(Math.round((end - start) / 5) * 5) + (totalKm ? ', в пути ' + fmtDist(totalKm * 1000) : '') + '. Расстояния посчитаны по дорогам OpenStreetMap; время в пути и на осмотр — мои оценки, а не замеры.' })));
+          !r.last && r.goMin ? h('div', { class: 'nt', text: '↓ ' + (r.leg ? (r.leg.walk ? 'пешком ' : r.bike ? 'на велосипеде ' : 'ехать ') + fmtDist(r.leg.km * 1000) + ', ≈ ' + r.goMin + ' мин' : 'дорога ≈ ' + r.goMin + ' мин') }) : null)))),
+      h('p', { class: 'small muted', text: 'Конец около ' + fmtTime(end) + ', всего ≈ ' + fmtDur(Math.round((end - start) / 5) * 5) + (totalKm ? ', в пути ' + fmtDist(totalKm * 1000) + ((MAPD.routes[R.id] || []).some(l => l.off) ? ' плюс дорога за краем карты' : '') : '') + '. Расстояния посчитаны по дорогам OpenStreetMap; время в пути и на осмотр — мои оценки, а не замеры.' })));
 
     root.append(h('div', { class: 'card' }, h('h3', { text: 'Билеты и часы' }),
       h('dl', { class: 'kv' },

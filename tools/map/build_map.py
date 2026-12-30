@@ -219,14 +219,18 @@ def path(a, b):
     while out[-1] != a: out.append(prev[out[-1]])
     return out[::-1]
 TOWN = P(103.8597, 13.3626)   # центр Сием-Рипа, откуда выезжают
+BOUNDS = P(103.76, 13.275) + P(104.03, 13.70)   # края карты
+def on_map(x, y): return BOUNDS[0] < x < BOUNDS[2] and BOUNDS[1] < y < BOUNDS[3]
 routes_out = {}
 for r in obj['routes']:
     pts_seq = []
     for s in r['stops']:
-        if s['id'] and s['id'] in OBJ: pts_seq.append((s['id'], OBJ[s['id']][0], OBJ[s['id']][1]))
-        elif s['label'] and 'Сием-Рип' in s['label']: pts_seq.append((None, TOWN[0], TOWN[1]))
+        if s['id'] and s['id'] in OBJ: pts_seq.append((s['id'], OBJ[s['id']][0], OBJ[s['id']][1], s.get('in')))
+        elif s['label'] and 'Сием-Рип' in s['label']: pts_seq.append((None, TOWN[0], TOWN[1], None))
     legs = []; total = 0
-    for (ida, ax, ay), (idb, bx, by) in zip(pts_seq, pts_seq[1:]):
+    for (ida, ax, ay, _), (idb, bx, by, gate) in zip(pts_seq, pts_seq[1:]):   # gate: вход, к которому подъезжаем, если это не обычный подъезд
+        if not (on_map(ax, ay) and on_map(bx, by)):   # одна из точек за краем карты: линии нет, время берётся из плана (go)
+            legs.append({'a': ida, 'b': idb, 'off': True}); continue
         straight = math.hypot(ax - bx, ay - by)
         if straight < 700:      # соседние точки: идём пешком по тропам, а если тропы петляют — по прямой
             na, _ = nearest(anynode, ax, ay); nb, _ = nearest(anynode, bx, by)
@@ -236,19 +240,19 @@ for r in obj['routes']:
             if not p or ln > 2.2 * straight + 150: line = [(ax, ay), (bx, by)]
             walk = True
         else:
-            qa = P(ACCESS[ida][1], ACCESS[ida][0]) if ida in ACCESS else (ax, ay); qb = P(ACCESS[idb][1], ACCESS[idb][0]) if idb in ACCESS else (bx, by)
+            qa = P(ACCESS[ida][1], ACCESS[ida][0]) if ida in ACCESS else (ax, ay); qb = P(gate[1], gate[0]) if gate else P(ACCESS[idb][1], ACCESS[idb][0]) if idb in ACCESS else (bx, by)
             na, da = snap(*qa); nb, db = snap(*qb)
             p = path(na, nb) if na != nb else [na]
             if not p: print('NO PATH', r['id'], ida, idb); continue
-            line = [(ax, ay)] + ([qa] if ida in ACCESS else []) + [XY[n] for n in p] + ([qb] if idb in ACCESS else []) + [(bx, by)]
+            line = [(ax, ay)] + ([qa] if ida in ACCESS else []) + [XY[n] for n in p] + ([qb] if gate or idb in ACCESS else []) + [(bx, by)]
             walk = False
         km = sum(math.hypot(line[i][0] - line[i + 1][0], line[i][1] - line[i + 1][1]) for i in range(len(line) - 1)) / 1000
         total += km
         legs.append({'a': ida, 'b': idb, 'km': round(km, 2), 'walk': walk, 'min': int(round(km * 1000 / 70)) if walk else int(round(km / (35 if km > 8 else 25) * 60 + 2)), 'p': enc(simplify(line, 4))})
     routes_out[r['id']] = legs
-    print('route %-6s legs %2d  %.1f км  ' % (r['id'], len(legs), total), [(l['a'] or 'город', l['b'] or 'город', l['km'], l['min']) for l in legs])
+    print('route %-6s legs %2d  %.1f км  ' % (r['id'], len(legs), total), [(l['a'] or 'город', l['b'] or 'город', l.get('km'), l.get('min')) for l in legs])
 bx = [p[0] for p in XY.values()]; by = [p[1] for p in XY.values()]
-out = {'origin': [LON0, LAT0], 'k': [round(KX, 2), KY], 'bounds': [int(P(103.76, 13.275)[0]), int(P(103.76, 13.275)[1]), int(P(104.03, 13.70)[0]), int(P(104.03, 13.70)[1])], 'layers': L, 'routes': routes_out}
+out = {'origin': [LON0, LAT0], 'k': [round(KX, 2), KY], 'bounds': [int(v) for v in BOUNDS], 'layers': L, 'routes': routes_out}
 js = 'window.ANGKOR_MAP=' + json.dumps(out, separators=(',', ':'), ensure_ascii=False) + ';\n'
 open('../../mapdata.js', 'w', encoding='utf-8').write(js)
 print('mapdata.js %d KB' % (len(js) // 1024))
