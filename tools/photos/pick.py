@@ -16,7 +16,9 @@ def get(t, w, out):
     for q in [w] + [x for x in (1920, 1280, 960, 500, 330, 250) if x < w]:   # других ширин Commons не отдаёт
         for i in range(8):
             try: r = wm.S.get(T.thumb_url("File:" + name(t), q), timeout=40)
-            except requests.exceptions.ProxyError as e: raise SystemExit("сеть не пускает: " + str(e)[:160])
+            except requests.exceptions.ProxyError as e:
+                if re.search(r"failed: (403|407)", str(e)): raise SystemExit("сеть не пускает: " + str(e)[-160:])   # запрет: повторять незачем
+                time.sleep(20); continue                                                                          # прокси занят или обрыв: подождать и повторить
             except requests.RequestException: time.sleep(5); continue
             if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/"): open(out, "wb").write(r.content); return True
             if r.status_code != 429: break

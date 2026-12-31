@@ -1,4 +1,33 @@
 {
+ "angkor-wat": {
+  "": ["Angkor Wat Reflection (46810498612).jpg", {"f": "Angkor Wat Aerial View Siem Reap Cambodia 2011.jpg", "c": "2011 год, вид с востока. Вверху пруды, дамба и западные ворота, зелёные пятна — навесы реставраторов."}, "DSC 1038 00001 - Flickr - Gabriele Spalla.jpg", "Terrace of Honor.jpg", "2016 Angkor, Angkor Wat, Główna świątynia (47).jpg"],
+  "Западная дамба через ров": ["Causeway to the Angkor Wat.jpg", {"f": "Angkor Wat, calzada.jpg", "c": "2014 год: слева ещё не отреставрированная северная половина, справа переложенная южная.", "crop": [0, 0, 0.76, 1]}, "2016 Angkor, Angkor Wat, Grobla do Angkor Wat (04).jpg"],
+  "Западные ворота": ["20171128 Angkor Wat 5551 DxO.jpg", "2016 Angkor, Angkor Wat, Brama Angkor Wat (48).jpg", {"f": "2016 Angkor, Angkor Wat, Brama Angkor Wat (14).jpg", "c": "Южные слоновьи ворота со стороны храма."}],
+  "Вишну Та Рич": ["Angkor Wat;- Ta Reach (1).jpg", "Angkor Wat 13 24.JPG", "2016 Angkor, Angkor Wat, Brama Angkor Wat (05).jpg"],
+  "Улыбающаяся девата": ["Апсара слезами заполнившая пруд....JPG", "2016 Angkor, Angkor Wat, Brama Angkor Wat (29).jpg", {"f": "Angkor Wat Gateway.jpg", "c": "Где искать: южная башня ворот со стороны храма."}],
+  "Внутренняя дамба с нагами": ["Angkor Wat, calzada oeste.jpg", "Angkor Wat, Camboya, 2013-08-15, DD 004.JPG", {"f": "Angkor Wat 024.jpg", "c": "Площадка у боковой лестницы, позади западные ворота."}],
+  "Библиотеки": [{"f": "2016 Angkor, Angkor Wat, Biblioteka (06).jpg", "c": "Северная библиотека."}, {"f": "20191210 Angkor Wat Southern Library-4.jpg", "c": "Южная библиотека."}, {"f": "Angkor Wat Southern Library (2).jpg", "c": "Внутри южной библиотеки."}],
+  "Пруды и рассвет": [{"f": "Angkor sunrise.JPG", "c": "Рассвет у северного пруда."}, {"f": "Angkor Wat reflejado en un estanque 08.jpg", "c": "Северный пруд днём."}, {"f": "Angkor (I).jpg", "c": "Южный пруд."}],
+  "Крестообразная терраса": ["Angkor Wat Rainbow Bridge.jpg", "Angkor Wat Terrace of Honour, Siem Reap, Cambodia - panoramio.jpg", "Cruciform Terrace Angkor Wat0804.jpg"],
+  "Битва на Курукшетре": [{"f": "Mahabharata bas relief Angkor Bheesma.jpg", "c": "Бхишма на ложе из стрел, вокруг воины.", "crop": [0, 0.2, 1, 1]}, {"f": "Mahabharata bas relief Drona Angkor.jpg", "c": "Дрона на колеснице: вместо короны пучок волос."}, {"f": "Angkor Wat-West-Galerie-Kurukshetra-12-2007-gje.jpg", "c": "Внизу войско ещё идёт ровным строем."}],
+  "Юго-западный угловой павильон": [{"f": "2016 Angkor, Angkor Wat, Główna świątynia, Zewnętrzna galeria, Płaskorzeźby (37).jpg", "c": "Раненый Валин на руках у жены: так кончился его бой с Сугривой."}, {"f": "2016 Angkor, Angkor Wat, Główna świątynia, Zewnętrzna galeria, Płaskorzeźby (38).jpg", "c": "Обезьяны оплакивают Валина."}, {"f": "Angkor-4+.JPG", "c": "Угол павильона: фигуры идут в несколько рядов.", "crop": [0, 0, 1, 0.905]}],
+  "Шествие Сурьявармана II: царь и совет": [{"f": "Angkor Wat-Sued-Galerie-Huldigungszug-18-2007-gje.jpg", "c": "Царь на троне, вокруг зонты, опахала и слуги.", "crop": [0.1, 0.15, 0.95, 0.93]}, {"f": "Angkor Wat - 066 Suryavarman Palaquin (8580582307).jpg", "c": "Нижний ряд: знатную женщину несут в паланкине."}, {"f": "Angkor Wat (6201915169).jpg", "c": "Нижний ряд: свита идёт среди деревьев."}],
+  "Шествие: армия на слонах": [{"f": "Angkor Wat-Sued-Galerie-Huldigungszug-10-2007-gje.jpg", "c": "Военачальник на слоне, под ним отряд «сиам»."}, {"f": "2016 Angkor, Angkor Wat, Główna świątynia, Zewnętrzna galeria, Płaskorzeźby (33).jpg", "c": "Царь на слоне: коническая корона и больше всего зонтов."}, {"f": "Angkor Wat-Sued-Galerie-Huldigungszug-14-2007-gje.jpg", "c": "Воины «сиам» с бусами в волосах."}],
+  "Рай и ад: суд Ямы": [{"f": "Angkor Wat-Sued-Galerie-Weltgericht-18-2007-gje.jpg", "c": "Яма на буйволе, в каждой руке дубинка."}, {"f": "20191210 Angkor Wat outer wall gallery artwork-5.jpg", "c": "Начало панели: два верхних ряда идут в рай."}, {"f": "20191210 Angkor Wat outer wall gallery artwork-1.jpg", "c": "Нижний ряд: грешников тянут на верёвке в ад."}],
+  "Тридцать семь небес и тридцать два ада": [{"f": "Hell Scene Angkor Wat 0740.jpg", "c": "Грешник, прибитый к раме."}, {"f": "Angkor Wat Dritte Galerie 18-2.jpg", "c": "Вверху небесные дворцы, под ними полоса гаруд, внизу ад.", "crop": [0, 0, 1, 0.86]}, "2016 Angkor, Angkor Wat, Główna świątynia, Zewnętrzna galeria, Płaskorzeźby (10).jpg"],
+  "Пахтанье Молочного океана": [{"f": "Angkor Wat-Ost-Galerie-Kirnung des Milchozeans-10-2007-gje.jpg", "c": "Вишну в центре, под ним черепаха Курма.", "crop": [0, 0.135, 1, 1]}, {"f": "20191210 Angkor Wat outer wall gallery artwork-6.jpg", "c": "Ряд асуров держит змея: над ними апсары, внизу рыбы."}, {"f": "Angkor Wat Dritte Galerie 25.jpg", "c": "Правый край: боги тянут хвост, последней стоит обезьяна.", "crop": [0, 0.12, 0.82, 1]}],
+  "Ступа и восточный вход": ["2016 Angkor, Angkor Wat, Stupa.jpg", "AngkorWat0819.jpg", {"f": "Grande inscription d'Angkor.jpg", "c": "Надпись на стене восточной галереи."}],
+  "Победа Вишну над асурами": [{"f": "នៅប្រាសាទអង្គរវត្ត៤០ - at Angkor Wat 40.jpg", "c": "Вишну на Гаруде в середине панели.", "crop": [0, 0.08, 1, 0.62]}, {"f": "Angkor wat (3337643118).jpg", "c": "Предводитель асуров на колеснице."}, {"f": "Angkor Wat - 084 Visnu and the Asuras Elephant (8580560151).jpg", "c": "Ещё один предводитель, на слоне."}],
+  "Победа Кришны над Баной": [{"f": "Angkor Wat - 087 Krisna and Bana (8580556077).jpg", "c": "Многоголовый Кришна на Гаруде."}, {"f": "2016 Angkor, Angkor Wat, Główna świątynia, Płaskorzeźby w zewnętrznej galerii (18).jpg", "c": "Многорукий Бана на колеснице."}, {"f": "Angkor Wat - 090 Krisna and Bana (8580552553).jpg", "c": "Шива с трезубцем в конце панели.", "crop": [0, 0.22, 1, 1]}],
+  "Битва богов и асуров": [{"f": "Angkor Wat - 095 Devas and Asuras (8581647536).jpg", "c": "Вишну на Гаруде."}, {"f": "2016 Angkor, Angkor Wat, Główna świątynia, Płaskorzeźby w zewnętrznej galerii (08).jpg", "c": "Сурья на фоне солнечного диска.", "crop": [0.5, 0.05, 1, 0.95]}, "Bas relief - Angkor Wat (6207856545).jpg"],
+  "Северо-западный угловой павильон": [{"f": "Angkor Wat reliefs (Sept2009h).jpg", "c": "Бог солнца Сурья, перед ним два коня.", "crop": [0.13, 0, 0.84, 1]}, {"f": "Monkeys having a party (3834101961).jpg", "c": "Ряды обезьян на стене павильона."}, {"f": "2016 Angkor, Angkor Wat, Główna świątynia, Płaskorzeźby w zewnętrznej galerii (01).jpg", "c": "Знатные дамы со служанками."}],
+  "Битва на Ланке": [{"f": "Cambodia - Flickr - Jarvis-46.jpg", "c": "Рама на плечах Ханумана, слева его брат Лакшмана.", "crop": [0, 0.02, 1, 0.62]}, {"f": "Cambodia - Flickr - Jarvis-47.jpg", "c": "Двадцатирукий Равана на колеснице.", "crop": [0, 0, 1, 0.76]}, {"f": "Angkor Wat bas-reliefs (9727562647).jpg", "c": "Обезьяна дерётся с ракшасами."}],
+  "Крестообразная галерея и Тысяча Будд": ["Angkor Wat, 2018 (43).jpg", "Looking up in Angkor Wat.jpg", {"f": "Buddha Angkor Wat Khmer Cambodia.jpg", "crop": [0, 0.2, 1, 0.8]}],
+  "«Зал эха»": [{"f": "2016 Angkor, Angkor Wat, Główna świątynia (48).jpg", "c": "Крестообразная галерея. Зал эха — в её северном конце, от главного входа налево."}],
+  "Двор второго яруса": ["Angkor Wat, 2018 (23).jpg", "0f-Ankor Wat (NgnL)-06298.jpg", "20191210 Angkor Wat towers-1.jpg"],
+  "Лестницы Бакана": ["20171128 Angkor Wat 5562 DxO.jpg", "Angkor Wat Tempel 14.jpg", {"f": "Sangkat Nokor Thum, Krong Siem Reap, Cambodia - panoramio (87).jpg", "c": "Лестница для посетителей на прежнем месте, до переноса в 2024 году.", "crop": [0, 0.1, 1, 0.91]}],
+  "Бакан и центральная башня": ["0f-Ankor Wat (NgnL)-06288.jpg", "Statue of reclining Buddha in the central Prasat of Angkor Wat.jpg", {"f": "Angkor Wat Tempel 24.jpg", "c": "2015 год, вид на запад: дамба между двумя библиотеками, в конце западные ворота."}]
+ },
  "thommanon": {
   "": ["Thommanon (Angkor) (6844745654).jpg", "20171128 Thommanon Angkor 5521 DxO.jpg", "Thommanon June 2018.jpg", "Thommanon 2018.jpg"],
   "Восточные ворота": [{"f": "20171128 Thommanon Angkor 5529 DxO.jpg", "c": "Восточные ворота справа, вид со двора. Слева зал перед святилищем.", "crop": [0.5, 0.4, 1.0, 0.9]}, {"f": "Thommanon (9718383215).jpg", "c": "Вид снаружи, с востока.", "crop": [0.0, 0.05, 1.0, 1.0]}],
@@ -151,8 +180,8 @@
  },
  "angkor-thom": {
   "": ["Angkor Thom, Puerta del Sur 02.jpg", {"f": "Angkor Thom-Mauerweg-12-2007-gje.jpg", "c": "Городская стена снаружи."}, "Angkor Thom moat.jpg", {"f": "Angkor Thom34.JPG", "c": "Королевская площадь и башни Прасат Суор Прат."}, {"f": "20191210 Baphuon Temple east entrance-7.jpg", "c": "Лес внутри стен, вид с Бапуона."}],
-  "Городская стена изнутри": ["Angkor Thom-Mauerweg-04-2007-gje.jpg", {"f": "Angkor Thom-Mauerweg-10-2007-gje.jpg", "c": "Пролом: слева латеритовая стена, справа вал."}],
-  "Ров": ["Angkor Thom, Puerta del Sur 08.jpg", "2016 Angkor, Angkor Thom, Fosa przy bramie południowej (02).jpg"]
+  "Городская стена изнутри": [{"f": "Angkor Thom-Mauerweg-04-2007-gje.jpg", "c": "Тропа по валу, 2007 год."}, {"f": "Angkor Thom-Mauerweg-10-2007-gje.jpg", "c": "Пролом: слева латеритовая стена, справа вал."}],
+  "Ров": ["Angkor Thom, Puerta del Sur 08.jpg", "2016 Angkor, Angkor Thom, Fosa przy bramie południowej (02).jpg", "នៅស្ពាននៅខ្លោងទ្វារជ័យ១ - at Bridge at Victory Gate 1.jpg"]
  },
  "south-gate": {
   "": ["Angkor Thom (II).jpg", "20171126 South gate of Angkor Thom 4733 DxO.jpg", "Siem Reap, Victory Gate.jpg", {"f": "Angkor Thom (I).jpg", "c": "Ворота изнутри, со стороны города."}],
@@ -165,11 +194,24 @@
   "Стена и вал": [{"f": "South gate of Angkor Thom -Vasters 0312 (6597687937).jpg", "c": "Подъём на вал сразу за воротами. Снимок 2003 года."}, {"f": "South Bridge to Angkor Thom - panoramio.jpg", "c": "Вид со стены на дамбу."}, {"f": "South gate of Angkor Thom - Vasters 0310 (6597687431).jpg", "c": "Стена снаружи, у самых ворот. Снимок 2003 года."}]
  },
  "bayon": {
-  "": ["Bayon temple at Angkor Thom 01.jpg", "20171127 Bayon Temple Angkor Thom 4772 DxO.jpg", "2016 Angkor, Angkor Thom, Bajon (14).jpg", "Bayon (II).jpg", {"f": "Le Bayon (Angkor Thom) (6917953523).jpg", "c": "Внешняя галерея с рельефами."}],
-  "Общий вид с востока": ["Bayon, 2018 (01).jpg", "Bayon, Angkor Thom, Cambodia, 2013-08-16, DD 30.jpg", {"f": "Bayon, Angkor Thom, Camboya, 2013-08-16, DD 03.jpg", "c": "Восточный вход."}],
+  "": ["Bayon temple at Angkor Thom 01.jpg", "Angkor Thom, Bayon 18.jpg", "2016 Angkor, Angkor Thom, Bajon (14).jpg", "20171127 Bayon Temple Angkor Thom 4772 DxO.jpg", {"f": "Le Bayon (Angkor Thom) (6917953523).jpg", "c": "Внешняя галерея с рельефами."}],
+  "Общий вид с востока": [{"f": "Bayon temple - Angkor Archaeological Park 2025 (1).jpg", "crop": [0.04, 0.08, 0.96, 0.86]}, {"f": "Cambodia - Flickr - Jarvis-10.jpg", "crop": [0, 0.1, 1, 0.92], "c": "Восточный вход."}, "Bayon, Angkor Thom, Cambodia, 2013-08-16, DD 30.jpg"],
   "Апсары на столбах": ["Bayon, Angkor Thom, Camboya, 2013-08-16, DD 04.jpg", "20171127 Relief Bayon Temple Angkor Thom 4778 DxO.jpg", {"f": "Le Bayon (Angkor Thom) (6917957931).jpg", "c": "Танцовщицы вырезаны внизу столбов."}],
+  "Шествие кхмерской армии": ["Angkor Thom, Bayon 04.jpg", "Khmer Allied Soldiers Bayon1114.jpg", "Angkor Thom Bayon 49.jpg"],
+  "Обоз": ["Angkor Thom-Bayon-60-Schlacht im Wald-2007-gje.jpg", "Bas-reliefs du Bayon (Angkor) (6912571567).jpg", "Angkor Thom Bayon 59.jpg"],
+  "Лодки и крокодилы": ["Angkor Thom, Bayón 36.jpg", "Naval Battle Bayon1108.jpg", "2016 Angkor, Angkor Thom, Bajon (10).jpg"],
+  "Рынок": ["20191210 Bayon Temple wall carving-2.jpg", "Scène de marché (bas-relief du Bayon) (2334493881).jpg", "Angkor Thom-Bayon-82-Champa-Heer-2007-gje.jpg"],
+  "Китайские купцы": ["Angkor Thom-Bayon-88-Huldigung-2007-gje.jpg", "Bayonmarket01.JPG", {"f": "Merchant ship from the Bayon temple at Angkor Thom, Cambodia.jpg", "c": "Выше рынка: корабль с двумя мачтами, слева висит якорь. Старый чёрно-белый снимок."}],
+  "Роды": ["Angkor Thom-Bayon-70-Schlacht im Wald-2007-gje.jpg", "Angkor - Bayon - 057 Childbirth (8580786377).jpg"],
+  "Петушиный бой": [{"f": "Angkor Thom-Bayon-82-Champa-Heer-2007-gje.jpg", "crop": [0.655, 0.67, 0.99, 0.985]}, {"f": "Scène de combat danimaux (bas-relief du Bayon) (2335322682).jpg", "c": "Неподалёку так же стравливают животных на поводках."}],
+  "Игроки за доской": ["Bas-reliefs du Bayon (Angkor) (6912574919).jpg", {"f": "The Bayon in Angkor November 1964 09.jpg", "c": "Снято в 1964 году."}],
+  "Кухня и пир": ["Angkor Thom-Bayon-74-Schlacht im Wald-2007-gje.jpg", "Preparing Food Bayon1122.jpg"],
+  "Цирк": ["Angkor Thom-Bayon-81-Zirkusrelief-2007-gje.jpg"],
+  "Слон вырывает бивень": ["Bas-reliefs du Bayon (Angkor) (6912552773).jpg", {"f": "Bas-reliefs du Bayon (Angkor) (6912550571).jpg", "c": "Чуть левее, под тем же слоном: кхмер бьётся с чамом в шлеме-цветке."}],
   "Северная библиотека": ["2016 Angkor, Angkor Thom, Bajon (51).jpg", {"f": "Bayon 2023-03-24-4.jpg", "c": "Западный конец с лестницей."}],
-  "Стёртые Будды": [{"f": "Bayon temple - Angkor Archaeological Park 2025 (4).jpg", "crop": [0.1, 0.04, 0.95, 0.36], "c": "Над дверью в центре фигура срублена."}, {"f": "Angkor Thom, Siem Reap, Cambodia - panoramio (5).jpg", "crop": [0.3, 0, 0.85, 0.62], "c": "Фронтон без главной фигуры."}],
+  "Легенда о Прокажённом царе": [{"f": "Angkor Thom Bayon (9725148617).jpg", "crop": [0.38, 0.12, 0.92, 0.52], "c": "Слева женщины осматривают руки царя, справа он лежит больной."}, {"f": "Angkor Thom Bayon (9728378416).jpg", "crop": [0.12, 0.0, 0.62, 0.52], "c": "Царь борется со змеёй: её толстое тело изогнуто петлёй."}],
+  "Пахтанье океана": [{"f": "Angkor Thom Bayon (9725070663).jpg", "c": "В центре Вишну у столба, справа от него асуры."}, "Angkor Thom Bayon (9725068889).jpg"],
+  "Стёртые Будды": ["Bayon temple (19).jpg", {"f": "Bayon temple - Angkor Archaeological Park 2025 (4).jpg", "crop": [0.15, 0.04, 0.95, 0.31], "c": "Над дверью: в центре фигура срублена."}, {"f": "Angkor Thom, Siem Reap, Cambodia - panoramio (5).jpg", "crop": [0.3, 0, 0.85, 0.62], "c": "Фронтон без главной фигуры."}],
   "Лицо у самых глаз": ["2016 Angkor, Angkor Thom, Bajon (43).jpg", "2016 Angkor, Angkor Thom, Bajon (34).jpg", "2016 Angkor, Angkor Thom, Bajon (47).jpg"],
   "Центральное святилище": ["Angkor Thom Bayon 20.jpg", "Angkor Thom Bayon 22.jpg"],
   "Девата в нишах": ["Angkor Thom, Bayón 33.jpg", "Angkor Thom Bayon 44.jpg", "Angkor Thom (6202451664).jpg"]
@@ -278,6 +320,7 @@
   "Свод проезда": [{"f": "A7301963.jpg", "crop": [0.37, 0.27, 0.69, 0.95]}, {"f": "Angkor Thom East Gate.jpg", "crop": [0.22, 0.28, 0.82, 0.88], "c": "2005 год: подпорок внутри ещё нет."}]
  },
  "west-gate": {
+  "Вал и тропа": [{"f": "Angkor Thom-Mauerweg-06-2007-gje.jpg", "c": "Тропа по валу Ангкор-Тома."}, {"f": "Angkor Thom-Mauerweg-04-2007-gje.jpg", "c": "Тропа по валу, 2007 год."}]
  },
  "western-prasat-top": {
  },
@@ -403,6 +446,10 @@
   "Деваты": [{"f": "Prasat Prei 0002.jpg", "crop": [0.12, 0.53, 0.6, 0.76]}, {"f": "Prasat Prei 2.jpg", "crop": [0.12, 0.56, 0.47, 0.8]}],
   "Библиотека": [{"f": "Prasat Prei 0001.jpg", "crop": [0.1, 0.12, 0.62, 0.8], "c": "Библиотека слева, за ней башня с тамбуром."}, {"f": "Prasat Prei 1.jpg", "crop": [0.27, 0.28, 0.75, 0.66], "c": "Библиотека слева, справа остатки восточных ворот."}]
  },
+ "tonle-snguot": {
+  "": ["ប្រាសាទទន្លេស្ងួត.jpg"],
+  "Башня часовни": [{"f": "ប្រាសាទទន្លេស្ងួត.jpg", "crop": [0.33, 0.33, 0.54, 0.8]}]
+ },
  "bakong": {
   "": ["West Face of the Bakong SEAsia0620.jpg", "ប្រាសាទបាគង.jpg", {"f": "Bakong temple (24724783075).jpg", "crop": [0.1, 0.4, 0.94, 0.98], "c": "С воздуха: пирамида, ров вокруг неё и монастырь у восточной дамбы."}, "Bakong (9722366328).jpg"],
   "Дамба с нагами": ["Bakong1.JPG", "CambodgePreahKoNaga.JPG", {"f": "Angkor-aux alentours 2.JPG", "c": "Дамба ведёт прямо к пирамиде. Снято в 2006 году."}],
@@ -492,6 +539,21 @@
   "Центральная башня": ["Banteay Samre, Cambodia (2212223080).jpg", "Banteay Samre, Cambodia (2212221628).jpg", "Cambodge-BanteaySamré2.JPG"],
   "Сценки у основания пилястр": ["ICBanteaySamré15.jpg", {"f": "Banteay Samré, Angkor 05.jpg", "c": "Фигурки в рамках стоят в самом низу, у порога.", "crop": [0.0, 0.48, 1.0, 1.0]}, {"f": "Banteay Samré, Angkor 08.jpg", "crop": [0.5, 0.7, 1.0, 1.0]}]
  },
+ "beng-mealea": {
+  "": [{"f": "Beng Mealea (9720583477).jpg", "c": "Деревянный настил идёт над завалами."}, {"f": "07-Beng Mealea-nX-44.jpg", "c": "Внутренние дворы с верха стены."}, "Ancient Khmer Temple of Beng Mealea - i.jpg", {"f": "Beng Mealea blind door.jpg", "c": "Ложная дверь с резным фронтоном."}, {"f": "Beng Mealea (9723622900).jpg", "c": "Упавший блок: бородатый отшельник и молящийся."}],
+  "Наги южной дороги": ["Beng Mealea (9723704928).jpg", "Beng Mealea (9720461611).jpg", "Beng Mealea (9723693906).jpg"],
+  "Ров": ["Beng Mealea (9720474597).jpg", "Beng Mealea ប្រាសាទបឹងមាលា ベンメリア環濠 DSCF4583.jpg"],
+  "Рухнувший южный гопурам": ["Beng Mealea (9720444743).jpg", "07-Beng Mealea-nX-25.jpg", {"f": "Beng Mealea (9723655922).jpg", "c": "Парные отверстия в блоке посередине."}],
+  "Угол внешней галереи": ["Cambodge-1297.JPG", "Beng Mealea (9720595495).jpg", {"f": "Beng Mealea (9720594435).jpg", "c": "Деваты на стене павильона."}],
+  "Фронтоны на земле": ["Beng Mealea (9723160454).jpg", {"f": "Beng Mealea (26606288678).jpg", "c": "Пахтанье Молочного океана: внизу черепаха."}, {"f": "Beng Mealea (9719933513).jpg", "c": "Обломок фронтона с фигурами."}],
+  "Испытание Ситы огнём": [{"f": "07-Beng Mealea-nX-30.jpg", "c": "В центре костёр, над ним фигура со сложенными руками."}, {"f": "Beng Mealea (39578620335).jpg", "c": "Фронтон стоит над ложной дверью."}],
+  "Библиотека": ["07-Beng Mealea-nX-27.jpg", "Ancient Khmer Temple of Beng Mealea - n.jpg", {"f": "Beng Mealea (40433808452).jpg", "c": "Вторая библиотека, северо-восточная."}],
+  "Крестовый дворик": ["Beng Melea, Cambodia (2212304986).jpg", "Beng Mealea (39578618185).jpg"],
+  "Тёмная галерея": ["Beng Mealea ប្រាសាទបឹងមាលា ベンメリア DSCF4654.jpg", {"f": "Beng Mealea (9723805370).jpg", "c": "Свод в разрезе, снаружи: камни сходятся ступенями."}, "Beng Mealea (9720399263).jpg"],
+  "Полусвод": [{"f": "07-Beng Mealea-nX-43.jpg", "c": "Разрез: полусвод справа от стены, сверху резьба под черепицу.", "crop": [0.55, 0.3, 1.0, 1.0]}, "07-Beng Mealea-nX-36.jpg"],
+  "Центральное святилище": ["Beng Mealea (9720580579).jpg", "Beng Mealea - panoramio.jpg"],
+  "Деревья на стенах": ["Beng Mealea (39581181985).jpg", {"f": "Beng Mealea jungle temple roots.jpg", "crop": [0.0, 0.12, 1.0, 1.0]}, "Beng Mealea (9723178590).jpg"]
+ },
  "koh-ker": {
   "": ["Koh Ker - Prasat Thom - Prang.jpg", "02-Prasat Pram, Koh Ker-nX-24.jpg", {"f": "Cambodge-1223.jpg", "c": "Прасат Крачап, один из малых храмов вокруг пирамиды."}, {"f": "04-Koh Ker-nX-12.jpg", "c": "Страж на стене в Прасат Томе."}],
   "Прасат Прам": ["02-Prasat Pram, Koh Ker-nX-12.jpg", "Koh Ker - Prasat Pram.jpg", "02-Prasat Pram, Koh Ker-nX-21.jpg"],
@@ -523,7 +585,8 @@
   "Стелы": [{"f": "Koh Ker stela 2006.jpg", "c": "Похожая стела на месте, в Кох Кере."}, {"f": "Koh Ker script (2006b).jpg", "c": "Буквы вблизи, надпись в Кох Кере."}]
  },
  "phnom-bok": {
-  "": [{"f": "Shiva Musée Guimet 22971.jpg", "c": "Голова Шивы с этого холма: третий глаз и полумесяц в волосах. Теперь она в музее Гиме в Париже."}, {"f": "Vishnou Musée Guimet 22971.jpg", "c": "Вишну с этого холма. Музей Гиме, Париж."}, {"f": "Cambogia, brahma, da phnom bok, stile di bakheng, 890-910 ca. 02.JPG", "c": "Многоликий Брахма с этого холма. Музей Гиме, Париж."}]
+  "": [{"f": "ប្រាសាទភ្នំបូក.jpg", "c": "Храм на вершине холма, 2025 год."}, {"f": "Siva-MG 18101-IMG 0534-black.jpg", "crop": [0.23, 0.05, 0.75, 0.9], "c": "Голова Шивы с этого холма: третий глаз и полумесяц в волосах. Теперь она в музее Гиме в Париже."}, {"f": "Visnu-MG 18102-IMG 0532-black.jpg", "crop": [0.22, 0.04, 0.76, 0.93], "c": "Вишну с этого холма. Музей Гиме, Париж."}, {"f": "Brahma-MG 18100-IMG 0536-black.jpg", "crop": [0.09, 0.03, 0.89, 0.99], "c": "Многоликий Брахма с этого холма. Музей Гиме, Париж."}],
+  "Три башни": [{"f": "ប្រាសាទភ្នំបូក.jpg", "crop": [0.2, 0, 1, 0.62], "c": "Башни за латеритовой оградой."}]
  },
  "phnom-krom": {
   "": [{"f": "Phnom Krom 007.jpg", "c": "Снято в 2006 году."}, "Phnom Krom 006.jpg", "Phnom Krom 002.jpg", {"f": "Floating houses.JPG", "crop": [0.0, 0.26, 1.0, 1.0], "c": "Плавучие дома у Пном Крома."}],

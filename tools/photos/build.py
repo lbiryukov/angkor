@@ -23,9 +23,13 @@ key = lambda x: hashlib.md5(json.dumps([x["f"], x.get("crop"), VERSION], ensure_
 def used():
     P = load("picks.json", {}); return P, [item(x) for v in P.values() for L in v.values() for x in L]
 
+NOISE = [(r"^this photo was taken by (.+?)\s*\.(\s.*)?$", r"\1"), (r"^no machine-readable author provided\. (.+?) assumed.*$", r"\1"), (r"^the original uploader was ", ""), (r"^original artist unknown photograph:? ", ""), (r" or alternatively ©.*$", ""),
+         (r"^(photo(graph)?s?( taken)? by:?|photo:|attribution:|©|\(c\)|fot[oó]:|user:|участник:|benutzer:|utilisateur:|usuario:|wikipedysta:)\s*", ""), (r"\s*\(\s*(talk|обсуждение|discuss|diskussion|thảo luận)[^)]*\).*$", ""), (r"\s*(/|,|via|from) Wikimedia Commons$", ""), (r"\s+([,.;])", r"\1")]   # что авторы и шаблоны Commons пишут вокруг имени
 def credit(m):
     """Запись credits.json из ответа Commons: автор так, как он сам просит, лицензия, год съёмки."""
-    by = m.get("attr") or m.get("by") or m.get("user") or ""; by = re.sub(r"^(photo(graph)?s?( taken)? by:?|photo:|attribution:|©|\(c\)|user:|fot[oó]:)\s*", "", by, flags=re.I); by = re.sub(r"\s*(\((talk|обсуждение|discuss)[^)]*\)|(/|,|via|from) Wikimedia Commons$)", "", by, flags=re.I).strip(" .,;")
+    by = m.get("attr") or m.get("by") or m.get("user") or ""
+    for a, b in NOISE: by = re.sub(a, b, by, flags=re.I)
+    by = by.strip(" .,;")
     y = re.search(r"\b(18[6-9]\d|19\d\d|20[0-3]\d)\b", m.get("t") or ""); u = m.get("licu") or ""
     return {"by": by[:90] or m.get("user", ""), "user": m.get("user", ""), "lic": m.get("lic") or "", "licu": u.replace("http://", "https://"), "year": int(y.group(1)) if y else 0, **({"restr": m["restr"]} if m.get("restr") else {})}
 def fetch():
@@ -59,12 +63,20 @@ def fetch():
         time.sleep(0.15)
     print("готово; не отдали:", bad)
 
+def srgb(im):
+    """Цвета в обычном sRGB: снимки в Adobe RGB и Display P3 без своего профиля выглядели бы блёклыми. Сам профиль дальше не нужен."""
+    from PIL import ImageCms
+    p = im.info.pop("icc_profile", None); im = im.convert("RGB")
+    if p:
+        try: im = ImageCms.profileToProfile(im, ImageCms.ImageCmsProfile(io.BytesIO(p)), ImageCms.createProfile("sRGB"))
+        except (ImageCms.PyCMSError, OSError) as e: print("  профиль цвета не прочитан:", e)
+    im.info.pop("icc_profile", None); return im
 def shrink(x):
     """Снимок → photos/<ключ>.avif; возвращает ширину и высоту."""
     from PIL import Image
     out = OUT + key(x) + ".avif"
     if _os.path.exists(out): return Image.open(out).size
-    im = Image.open(source(x)).convert("RGB"); c = x.get("crop")
+    im = srgb(Image.open(source(x))); c = x.get("crop")
     if c: im = im.crop((round(c[0] * im.width), round(c[1] * im.height), round(c[2] * im.width), round(c[3] * im.height)))
     q = min(1, (AREA / im.width / im.height) ** 0.5, SIDE / max(im.size))
     if q < 1: im = im.resize((round(im.width * q), round(im.height * q)), Image.LANCZOS)
