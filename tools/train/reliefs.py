@@ -1,7 +1,7 @@
 import os as _os; _os.chdir(_os.path.dirname(_os.path.abspath(__file__)))  # пути ниже считаются от папки скрипта
 """База образцов для узнавания рельефов и других деталей (relief.js).
 python3 reliefs.py fetch                 # уменьшенные копии снимков из reliefs.json → data/reliefs/
-python3 reliefs.py build reliefs-v2.bin  # точки снимков → model/reliefs-v2.bin и поле relief в model/head.json
+python3 reliefs.py build reliefs-v3.bin  # точки снимков → model/reliefs-v3.bin и поле relief в model/head.json
 reliefs.json: ключ детали → названия снимков на Commons. Что значит ключ, написано в details.json; ключ «@id места» доказывает только само место.
 В базе нет снимков: только описания характерных точек, по которым картинку не восстановить. Каждой новой базе давай новое имя файла: sw.js берёт её из кэша."""
 import json, struct, subprocess, sys, tempfile, time, numpy as np
