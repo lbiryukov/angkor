@@ -1,5 +1,5 @@
 // Фотографии: ряды в карточках, просмотр на весь экран, карточка детали на карте, подписи с авторами, работа без сети.
-// node photos.js [данные | карточка | просмотр | карта | сеть]   без слова — всё по очереди
+// node photos.js [данные | карточка | все | просмотр | карта | сеть]   без слова — всё по очереди
 const { BASE, open, sleep } = require('./common');
 const want = process.argv[2]; let bad = 0;
 const ok = (c, s) => { console.log((c ? '  да   ' : '  НЕТ  ') + s); if (!c) bad++; };
@@ -28,6 +28,19 @@ const tests = {
     }, at);
     ok(r.after && r.big > 2, 'лента места стоит сразу после рассказа, снимков ' + r.big); ok(r.last && r.n > 1, 'ряд пункта стоит после описания, снимков ' + r.n); ok(r.loaded, 'снимки пункта загрузились');
     ok(Math.max(...r.h) - Math.min(...r.h) < 2 && r.in, 'в ряду одна высота (' + r.h[0] + ' px) и за край он не выходит'); ok(r.shut, 'у свёрнутого пункта снимков не видно'); ok(r.alt, 'у каждого снимка есть подпись для чтения с экрана'); await b.close();
+  },
+  async все() {                             // все карточки подряд, пункты раскрыты: загрузилось ли, верны ли пропорции, не шире ли экрана
+    const { b, p } = await start('#temples'), odd = []; let n = 0;
+    for (const id of await p.evaluate(() => Object.keys(ANGKOR_PHOTOS.t))) {
+      const r = await p.evaluate(async id => {
+        AG.openTemple(id); await new Promise(q => setTimeout(q, 200)); const s = document.querySelector('#sheet'), out = []; s.querySelectorAll('.pt.shut').forEach(e => e.classList.remove('shut'));
+        const im = [...s.querySelectorAll('.ph img')]; im.forEach(i => { i.loading = 'eager'; }); await Promise.all(im.map(i => i.complete && i.naturalWidth ? 0 : new Promise(q => { i.onload = i.onerror = q; setTimeout(q, 15000); })));
+        im.forEach(i => { if (!i.naturalWidth) out.push('не загрузился ' + i.src); else if (Math.abs(i.naturalWidth / i.naturalHeight * i.clientHeight / i.clientWidth - 1) > .03) out.push('искажён или срезан ' + i.src); });
+        s.querySelectorAll('.ph:not(.big)').forEach(e => { const k = [...e.children].map(q => q.getBoundingClientRect()); if (Math.max(...k.map(q => q.right)) > innerWidth) out.push('ряд за краем'); if (Math.min(...k.map(q => q.width)) < 40) out.push('слишком узкий снимок'); });
+        if (s.scrollWidth > s.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth) out.push('карточка шире экрана'); return { n: im.length, out };
+      }, id); n += r.n; r.out.forEach(q => odd.push(id + ': ' + q));
+    }
+    ok(n > 0 && !odd.length, 'снимков во всех карточках ' + n + ', все загрузились и не искажены, ничего не вылезает за край' + (odd.length ? ': ' + odd.slice(0, 6).join('; ') : '')); await b.close();
   },
   async просмотр() {
     const { b, p } = await start('#temples'), at = await p.evaluate(PICK); await p.evaluate(at => AG.openTemple(at.id, at.n), at); await sleep(1200);
