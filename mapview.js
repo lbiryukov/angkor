@@ -752,11 +752,11 @@
     const all = d.list.filter(q => !q.p.o), i = all.indexOf(o), go = j => { if (all[j]) pick(id, all[j].n); };
     state.sel = null; state.pt = { id, n }; state.det = id;
     const step = q => h('button', { class: 'ic', type: 'button', 'aria-label': q < 0 ? 'Предыдущая деталь' : 'Следующая деталь', disabled: !all[i + q], onclick: e => { e.stopPropagation(); go(i + q); } }, h('span', { text: q < 0 ? '‹' : '›' }));
-    const card = $('#mapcard'); card.textContent = ''; card.className = 'mapcard one v' + o.v; card.hidden = false; $('#v-map').classList.add('lifted');
+    const pics = AG.pics.row(id, o.p.t, 'mini'), card = $('#mapcard'); card.textContent = ''; card.className = 'mapcard one v' + o.v + (pics ? ' pic' : ''); card.hidden = false; $('#v-map').classList.add('lifted');
     card.append(
       h('h3', null, h('i', { text: n + 1 }), h('span', { text: o.p.t })),
       h('div', { class: 'nav' }, step(-1), h('span', { text: (n + 1) + ' из ' + t.pts.length }), step(1), h('button', { class: 'ic', type: 'button', 'aria-label': 'Закрыть', onclick: e => { e.stopPropagation(); select(null); } }, h('span', { text: '×' }))),
-      h('div', { class: 'meta' }, o.v === 1 ? [h('b', { text: 'Главное' }), ' · '] : o.v === 3 ? [h('b', { text: 'Можно пропустить' }), (o.p.y ? ': ' + o.p.y : '') + ' · '] : null, label(t) + (o.p.w ? ' · ' + o.p.w : '')), h('p', { text: o.p.d }), h('div', { class: 'fx', id: 'pt-fx' }),
+      h('div', { class: 'meta' }, o.v === 1 ? [h('b', { text: 'Главное' }), ' · '] : o.v === 3 ? [h('b', { text: 'Можно пропустить' }), (o.p.y ? ': ' + o.p.y : '') + ' · '] : null, label(t) + (o.p.w ? ' · ' + o.p.w : '')), h('p', { text: o.p.d }), h('div', { class: 'fx', id: 'pt-fx' }), pics || '',
       h('button', { class: 'btn', type: 'button', onclick: e => { e.stopPropagation(); AG.openTemple(id, n); } }, 'Описание'));
     paintFx(); raise(card); card._open = () => AG.openTemple(id, n); card._step = q => go(i + q);
     if (W && how === 'fly') fly(ptView(id, o)); else if (W && how !== 'stay') keep(d, o);
