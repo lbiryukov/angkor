@@ -1,5 +1,5 @@
 /* Путеводитель по Ангкору: ядро. Данные, состояние, список, карточка, эпохи, день.
-   Карта живёт в mapview.js, камера и распознавание — в camera.js. Всё общее лежит в window.AG. */
+   Карта живёт в mapview.js, камера и распознавание — в camera.js, фотографии — в photoview.js. Всё общее лежит в window.AG. */
 (function () {
   'use strict';
 
@@ -481,7 +481,7 @@
     const p = byId[id].pts[i], v = lv(p), pin = p.s ? h('button', { class: 'pin', type: 'button', 'aria-label': 'Показать на карте: ' + p.t, onclick: () => AG.map.showPt(id, i) }) : null; if (pin) pin.innerHTML = PIN;
     const e = h('div', { class: 'pt v' + v + (shut ? ' shut' : ''), 'data-id': id, 'data-n': i, 'data-k': i + 1, onclick: shut ? ev => { const s = e.classList.contains('shut'); if (s || ev.target.closest('h4')) roll(e, !s); } : null },
       h('h4', null, shut ? h('button', { type: 'button', 'aria-expanded': 'false' }, p.t) : p.t), pin,
-      p.y ? h('div', { class: 'why', text: p.y }) : null, h('div', { class: 'w' }, h('b', { class: 'dst' }), p.w), h('p', { text: p.d })); return e;
+      p.y ? h('div', { class: 'why', text: p.y }) : null, h('div', { class: 'w' }, h('b', { class: 'dst' }), p.w), h('p', { text: p.d }), AG.pics.row(id, p.t)); return e;
   }
   function roll(e, shut) { const b = e.querySelector('h4 button'); if (b) { e.classList.toggle('shut', shut); b.setAttribute('aria-expanded', String(!shut)); } }
   /* сколько до каждого из показанных пунктов и в какую сторону */
@@ -572,7 +572,7 @@
       h('div', { class: 'pad' },
         top.el, strip, when,
         h('div', { class: 'acts' }, visBtn, hereBtn, h('button', { class: 'btn sm', type: 'button', onclick: () => { AG.cam.preset(id); go('camera'); } }, 'Камера')),
-        h('div', { class: 'segrow' }, seg, listen), txt,
+        h('div', { class: 'segrow' }, seg, listen), txt, AG.pics.row(id, '', 'big'),
         all.length ? sec('Что смотреть', placed ? h('button', { class: 'lnk', type: 'button', onclick: () => AG.map.showDetails(id) }, all.length + ' на карте') : h('span', { text: all.length }), legend(all), pts, rest) : null,
         t.tips && t.tips.length ? sec('Практика', null, h('ul', { class: 'tips' }, t.tips.map(x => h('li', { text: x })))) : null,
         kids.length ? sec('Внутри', h('span', { text: kids.length }), h('div', { class: 'chips' }, kids.map(k => chip(k, label(k))))) : null,
@@ -736,6 +736,7 @@
     else about.append(h('p', { class: 'small muted', text: (CAN_GPS ? 'Геопозиция включается нажатием на строку в шапке. Страница сохраняется в кэше и открывается без сети. ' : 'Геопозиция работает только при открытии по HTTPS. ') + 'Снимки, заметки и геопозиция остаются в телефоне и никуда не отправляются.' }));
     if (!IN_CLAUDE && !fullBtn.hidden) about.append(h('p', { class: 'small muted', text: 'Панели браузера убирает кнопка со стрелками на карте. Чтобы их не было совсем, добавь страницу на домашний экран из меню браузера.' }));
     about.append(h('p', { class: 'small muted', text: 'Карта построена по данным участников OpenStreetMap (лицензия ODbL). Метки «Что смотреть» расставлены по контурам и описаниям; пунктирный кружок значит, что место примерное. Тексты написал Claude по своим знаниям. По источникам сверена только часть практических сведений; что не проверено, сказано в конце каждой карточки.' }));
+    const pics = AG.pics.about(); if (pics) about.append(pics);
     if (CLIPS) about.append(h('p', { class: 'small muted', text: 'Рассказы на 30 секунд и на 3 минуты начитаны синтезатором речи Silero (лицензия CC BY-NC-SA 4.0). «Подробно» читает голос телефона.' }));
     root.append(about);
   }
@@ -745,7 +746,7 @@
     D, T, byId, MAPD, GROUPS, KINDS, IN_CLAUDE, HAS_CLAUDE, CAN_GPS, state, store, visited, AI, $, h,
     dist, bearing, fmtDist, fmtTime, fmtDur, hoursText, label, brief, paragraphs,
     pos: () => pos, nearest, xy, ptFrom, nearPts, lookAt, fmtNear, windName, lv, legend, pointEl, paintDst, currentTemple, farFromPark, markHere, go, openTemple, closeSheet, heading, ask, aiError, speak, stopVoice, refreshVoice, primeVoice, voicePack, Voice,
-    map: {}, cam: {},
+    map: {}, cam: {}, pics: { row: () => null, about: () => null, frugal: () => true },
     boot() {
       const hot = window.claude && window.claude.hot;
       if (hot && hot.snapshot) hot.snapshot(() => ({ tab: state.tab, open: state.open }));
@@ -769,7 +770,7 @@
         h('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' }), h('meta', { name: 'apple-mobile-web-app-title', content: 'Ангкор' }));
       navigator.serviceWorker.register('sw.js').catch(() => {});
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-      setTimeout(() => { AG.cam.prefetch().catch(() => {}).then(voicePack).catch(() => {}); }, 2500);
+      setTimeout(() => { AG.cam.prefetch().catch(() => {}).then(voicePack).catch(() => {}).then(() => { if (!AG.pics.frugal()) return AG.pics.pack(); }).catch(() => {}); }, 2500);
     }
   }
 })();
