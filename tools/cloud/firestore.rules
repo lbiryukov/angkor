@@ -1,0 +1,9 @@
+rules_version = '2';
+// Посещённые места: у каждого вошедшего один свой документ, чужих он не видит. Копия того, что вставлено в консоли Firebase.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /angkor/{uid} {
+      allow get, create, update: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}

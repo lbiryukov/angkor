@@ -407,9 +407,9 @@ o=vec4(mix(c,u_fog,smoothstep(u_fx.x,u_fx.y,v_w)),al);}`;
     }
     function layout(v, o, dt) {
       const shown = []; let busy = false;
-      items.forEach(i => { i.stop = o.stops ? o.stops.indexOf(i.id) : -1; i.sel = o.sel === i.id; i.hi = !!(o.king && o.king.includes(i.id)); i.k = wide(i, v.z, i.sel); i.px = i.k * i.size * v.z; i.pr = i.sel ? 0 : i.hi ? 0.5 + i.tier * 0.01 : i.tier === 1 ? 1 + (i.stop < 0 ? 0.2 : 0) : i.stop >= 0 ? 1.4 + i.tier * 0.1 : i.tier; });
+      items.forEach(i => { i.off = !!(o.off && o.off.has(i.id)); i.stop = o.stops && !i.off ? o.stops.indexOf(i.id) : -1; i.sel = o.sel === i.id; i.hi = !!(o.king && o.king.includes(i.id)); i.k = wide(i, v.z, i.sel); i.px = i.k * i.size * v.z; i.pr = i.sel ? 0 : i.hi ? 0.5 + i.tier * 0.01 : i.tier === 1 ? 1 + (i.stop < 0 ? 0.2 : 0) : i.stop >= 0 ? 1.4 + i.tier * 0.1 : i.tier; });
       items.slice().sort((a, b) => a.pr - b.pr).forEach(i => {
-        let ok = i.m.flat ? i.px >= (i.sel ? 20 : 52) : i.sel || i.hi || i.stop >= 0 || v.z >= FROM[i.tier] * (i.on ? 0.94 : 1) * (i.x > 2e4 ? 0 : 1);
+        let ok = i.off ? false : i.m.flat ? i.px >= (i.sel ? 20 : 52) : i.sel || i.hi || i.stop >= 0 || v.z >= FROM[i.tier] * (i.on ? 0.94 : 1) * (i.x > 2e4 ? 0 : 1);
         if (ok && !i.m.flat && !i.sel) for (const j of shown) if (!j.m.flat && Math.hypot(i.x - j.x, i.y - j.y) * v.z < (i.px + j.px) * 0.5 * (i.on ? 0.78 : 0.86)) { ok = false; break; }
         i.on = ok; if (ok) shown.push(i);
       });
