@@ -1,36 +1,51 @@
-// База посещённых мест: node cloud.js [вход|два|сбои|чужие]; без слова — всё подряд. Сценарии независимы, их можно запускать одновременно.
+// База посещённых мест: node cloud.js [вход|ссылка|два|сбои|чужие]; без слова — всё подряд. Сценарии независимы, их можно запускать одновременно.
 // Вместо серверов Google — эмулятор Firebase с теми же правилами доступа. Запустить его в tools/cloud (нужна Java 21 или новее):
 //   npx firebase-tools@15 emulators:start --project demo-angkor --only auth,firestore
-const { BASE, open, sleep } = require('./common');
+// Вместо страницы Google — маленький сервер: он впускает того, кого назовёт проверка, или отказывает.
+const http = require('http'), { BASE, open, sleep } = require('./common');
 const ID = 'demo-angkor', AUTH = 'http://127.0.0.1:9099', DB = 'http://127.0.0.1:8085', DOCS = '/v1/projects/' + ID + '/databases/(default)/documents/angkor';
 const ask = async (url, o) => { const r = await fetch(url, o); return { s: r.status, b: await r.json().catch(() => null) }; }, json = (v, head) => ({ method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, head), body: JSON.stringify(v) });
 const admin = { authorization: 'Bearer owner' };                                  /* в эмуляторе это хозяин проекта: правила для него не действуют */
-const person = async tag => { const email = tag + Date.now() + Math.random().toString(36).slice(2, 7) + '@example.com', password = 'parol-' + tag, r = await ask(AUTH + '/identitytoolkit.googleapis.com/v1/accounts:signUp?key=x', json({ email, password, returnSecureToken: true })); return { email, password, uid: r.b.localId, id: r.b.idToken }; };
+const idp = v => json({ requestUri: 'http://localhost', postBody: new URLSearchParams({ access_token: v, providerId: 'google.com' }).toString(), returnSecureToken: true });
+const person = async (tag, home) => { const email = tag + Date.now() + Math.random().toString(36).slice(2, 7) + '@' + (home || 'example.com'), pass = JSON.stringify({ sub: email, email, email_verified: true }), r = await ask(AUTH + '/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=x', idp(pass)); return { email, pass, uid: r.b.localId, id: r.b.idToken }; };
+/* страница Google и выдача её адреса: этого эмулятор Firebase не умеет, остальное он делает сам */
+const guest = { who: null, seen: null }, google = http.createServer(async (q, s) => {
+  const u = new URL(q.url, 'http://x'), cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'content-type': 'application/json' }; if (q.method === 'OPTIONS') return s.writeHead(200, cors).end();
+  if (u.pathname === '/google') { const g = guest.seen = Object.fromEntries(u.searchParams), to = new URLSearchParams(guest.who ? { state: guest.state || g.state, access_token: guest.who.pass, token_type: 'Bearer', expires_in: 3599 } : { error: 'access_denied', state: g.state }); return s.writeHead(302, { location: g.redirect_uri + '#' + to }).end(); }
+  let b = ''; for await (const c of q) b += c;
+  if (/createAuthUri/.test(u.pathname)) return s.writeHead(200, cors).end(JSON.stringify({ authUri: 'https://accounts.google.com/o/oauth2/auth?response_type=id_token&client_id=7-demo.apps.googleusercontent.com&redirect_uri=' + JSON.parse(b).continueUri, providerId: 'google.com', sessionId: 'x' }));
+  const r = await fetch(AUTH + '/identitytoolkit.googleapis.com' + q.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: b }); s.writeHead(r.status, cors).end(await r.text());
+});
 const inBase = async u => { const r = await ask(DB + DOCS + '/' + u.uid, { headers: admin }); return r.s === 404 ? null : { keys: Object.keys(r.b.fields).join(), v: Object.keys(r.b.fields.visited.mapValue.fields || {}).sort().join(), f: r.b.fields.visited.mapValue.fields || {} }; };
 (async () => {
   const up = await ask(DB + '/').catch(() => null); if (!up) { console.log('Эмулятор Firebase не запущен: команда в начале этого файла'); process.exit(1); }
+  await new Promise(ok => google.listen(0, '127.0.0.1', ok)); const GOOGLE = 'http://127.0.0.1:' + google.address().port;
   const only = process.argv[2], { b } = await open(); let bad = 0, ctx = [];
   const say = (name, ok, info) => { if (!ok) bad++; console.log((ok ? '✓ ' : '✗ ') + name + ' — ' + JSON.stringify(info)); };
   const scene = async (name, f) => { if (only && only !== name) return; console.log('— ' + name); ctx = []; await f(); for (const c of ctx) await c.close(); };
   const phone = async () => { const c = await b.createBrowserContext(); ctx.push(c); return c; };
-  const visit = async (c, hash) => {
+  const visit = async (c, hash, bare) => {
     const p = await c.newPage(); p.on('pageerror', e => say('ошибка на странице', false, String(e).slice(0, 200))); await p.setViewport({ width: 390, height: 780, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
-    await p.evaluateOnNewDocument(`window.ANGKOR_CLOUD={key:'x',id:'${ID}',login:'${AUTH}/identitytoolkit.googleapis.com',token:'${AUTH}/securetoken.googleapis.com',db:'${DB}'}`);
+    await p.evaluateOnNewDocument(`window.ANGKOR_CLOUD={${bare ? '' : `key:'x',id:'${ID}',`}login:'${GOOGLE}',ask:'${GOOGLE}/google',token:'${AUTH}/securetoken.googleapis.com',db:'${DB}'}`);
     await p.goto(BASE + '/index.html' + (hash || '#day'), { waitUntil: 'load' }); await p.bringToFront(); await sleep(900); return p;
   };
   const text = p => p.evaluate(() => (e => e ? e.innerText.replace(/\s+/g, ' ') : null)(document.querySelector('#seen-card'))), here = p => p.evaluate(() => Object.keys(AG.visited).sort().join());
-  const enter = async (p, u, word) => { await p.evaluate((m, w) => { document.querySelector('#cloud-mail').value = m; document.querySelector('#cloud-word').value = w; document.querySelector('.login').requestSubmit(); }, u.email, word || u.password); await calm(p); };
+  /* ждём саму страницу: событие загрузки puppeteer иногда упускает, потому что адрес чистится раньше */
+  const press = (p, t) => p.evaluate(t => [...document.querySelectorAll('#seen-card button')].find(e => e.textContent === t).click(), t);
+  const enter = async (p, u) => { guest.who = u; await p.evaluate(() => { window.before = 1; }); await press(p, 'Войти через Google'); await wait(() => p.evaluate(() => !window.before && window.AG && AG.ready).catch(() => false), v => v); await sleep(600); await calm(p); };
   const calm = async p => { await sleep(300); for (let i = 0; i < 40 && /Сверяю|Вхожу/.test(await text(p) || ''); i++) await sleep(150); };
   const tap = async (p, id) => { await p.evaluate(id => { AG.openTemple(id); [...document.querySelectorAll('#sheet button')].find(e => /Был здесь/.test(e.textContent)).click(); AG.closeSheet(); }, id); };
   const wait = async (f, ok) => { let v; for (let i = 0; i < 40; i++) { v = await f(); if (ok(v)) break; await sleep(150); } return v; };
 
   await scene('вход', async () => {
-    const u = await person('a'), A = await phone(); let p = await visit(A); let q = await text(p); say('без входа — форма и отметки в браузере', /закрытой базе/.test(q) && /Войти/.test(q), q);
+    const u = await person('a'), A = await phone(); let p = await visit(A); let q = await text(p); say('без входа — кнопка и отметки в браузере', /закрытой базе/.test(q) && /Войти/.test(q), q);
     await tap(p, 'bayon'); await tap(p, 'ta-prohm'); await p.evaluate(() => { AG.store.put('notes', 'bayon', 'секретная заметка'); AG.store.set('tripStart', '2030-03-01'); });
-    await enter(p, u, 'неверный'); q = await text(p); say('неверный пароль', /не подошли/.test(q) && await p.evaluate(() => document.querySelector('#cloud-mail').value) === u.email && !await inBase(u), q);
+    await enter(p, null); q = await text(p); say('на странице Google передумали', /Вход отменён/.test(q) && /Войти через Google/.test(q) && await here(p) === 'bayon,ta-prohm', q);
+    guest.state = 'чужой'; await enter(p, u); guest.state = ''; q = await text(p); say('ответ на чужой вход не принимается', /начинали не здесь/.test(q) && await p.evaluate(() => !AG.store.get('cloud', null)) && !await inBase(u), q);
     await enter(p, u); q = await text(p); let d = await inBase(u); say('вошли: прежние отметки ушли в базу', /Сохранено в закрытой базе: 2 места/.test(q) && d && d.v === 'bayon,ta-prohm', { карточка: q, база: d && d.v });
     say('в базе только посещённые места и время', d.keys === 'visited' && Object.values(d.f).every(v => Math.abs(Date.parse(v.timestampValue) - Date.now()) < 6e4) && !/секрет|2030/.test(JSON.stringify(d)), d.f.bayon);
-    say('пароль в браузере не хранится', !await p.evaluate(w => JSON.stringify(localStorage).includes(w), u.password), 'проверено');
+    const g = guest.seen; say('у Google просим только почту, возвращаемся на свою страницу', g.scope === 'openid email' && g.redirect_uri === BASE + '/' && g.response_type === 'token' && g.client_id === '7-demo.apps.googleusercontent.com', g);
+    say('ключ Google не остался ни в адресе, ни в браузере', await p.evaluate(() => location.hash === '#day' && !/access_token|email_verified/.test(JSON.stringify(localStorage) + location.href)), await p.evaluate(() => location.href));
     await tap(p, 'pre-rup'); d = await wait(() => inBase(u), v => /pre-rup/.test(v.v)); say('новая отметка ушла сама', d.v === 'bayon,pre-rup,ta-prohm', d.v);
     await tap(p, 'bayon'); d = await wait(() => inBase(u), v => !/bayon/.test(v.v)); say('снятая снята и в базе', d.v === 'pre-rup,ta-prohm', d.v);
     await p.close(); p = await visit(A); await calm(p); q = await text(p); say('открыли снова: вход помнится', /2 места/.test(q) && !/Войти/.test(q), q);
@@ -39,6 +54,15 @@ const inBase = async u => { const r = await ask(DB + DOCS + '/' + u.uid, { heade
     p = await visit(A); const none = await here(p); await enter(p, u); q = await here(p); say('браузер очищен: после входа отметки вернулись', none === '' && q === 'pre-rup,ta-prohm', { до: none, после: q });
     await p.evaluate(() => { const f = t => [...document.querySelectorAll('#seen-card button')].find(e => t.test(e.textContent)); f(/Сбросить/).click(); }); q = await text(p); await p.evaluate(() => [...document.querySelectorAll('#seen-card button')].find(e => /Точно/.test(e.textContent)).click()); d = await wait(() => inBase(u), v => !v.v); say('сброс предупреждает о базе и стирает там тоже', /и в базе тоже/.test(q) && d.v === '', d.v);
     await tap(p, 'bayon'); await wait(() => inBase(u), v => v.v); await p.evaluate(() => [...document.querySelectorAll('#seen-card button')].find(e => e.textContent === 'Выйти').click()); await sleep(200); q = await text(p); say('вышли: отметки остались в телефоне, пропуска нет', await here(p) === 'bayon' && /Войти/.test(q) && await p.evaluate(() => AG.store.get('cloud', 1)) === null, q);
+  });
+
+  await scene('ссылка', async () => {
+    const u = await person('l'), KEY = 'AIza' + 'x'.repeat(35), link = '#base=' + ID + '/' + KEY, A = await phone(); let p = await visit(A, '#day', true), q = await text(p); say('без ссылки базы нет', /только в этом браузере/.test(q) && !/Войти/.test(q), q); await tap(p, 'bayon');
+    await p.evaluate(h => { location.hash = h; }, '#base=' + ID); await sleep(300); q = await p.evaluate(() => document.querySelector('#toast').hidden ? '' : document.querySelector('#toast-t').textContent); say('обрезанная ссылка', /неполная/.test(q) && !/Войти/.test(await text(p)), q);
+    await p.evaluate(h => { AG.go('map'); location.hash = h; }, link); await sleep(300); q = await text(p); say('ссылка в открытой странице: появилась кнопка, адрес чистый', /Войти через Google/.test(q) && await p.evaluate(() => location.hash) === '#day', q); await p.close();
+    p = await visit(A, '#temples', true); await p.evaluate(() => AG.go('day')); await enter(p, u); q = await text(p); const d = await inBase(u); say('подключение помнится, вход работает', /1 место/.test(q) && d && d.v === 'bayon', q);
+    await p.evaluate(h => { location.hash = h; }, '#base=chuzhoy-proekt/' + KEY); await sleep(300); q = await p.evaluate(() => AG.store.get('cloudTo').id); say('чужая ссылка вошедшего не переключает', q === ID && /1 место/.test(await text(p)), q);
+    const B = await phone(), b2 = await visit(B, link, true); q = await text(b2); say('ссылка на новом телефоне сразу открывает вкладку с кнопкой', /Войти через Google/.test(q) && await b2.evaluate(() => location.hash) === '#day', q); await enter(b2, u); say('и отметки приходят', await here(b2) === 'bayon', await here(b2));
   });
 
   await scene('два', async () => {
@@ -58,20 +82,24 @@ const inBase = async u => { const r = await ask(DB + DOCS + '/' + u.uid, { heade
     await ask(DB + DOCS + '/' + u.uid, { method: 'DELETE', headers: admin }); await p.evaluate(() => AG.cloud.sync()); d = await inBase(u); say('документ в базе стёрли: телефон ничего не забыл и записал заново', await here(p) === 'bayon,ta-prohm' && d && d.v === 'bayon,ta-prohm', d && d.v);
     /* вместо базы отвечает страница входа в Wi-Fi, ошибка сервера, тишина */
     await p.setRequestInterception(true); let how = 'html'; const f = r => { if (!r.url().startsWith(DB)) return r.continue(); const head = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; if (r.method() === 'OPTIONS') return r.respond({ status: 200, headers: head }); return how === 'html' ? r.respond({ status: 200, headers: head, contentType: 'text/html', body: '<h1>Wi-Fi</h1>' }) : how === 'deny' ? r.respond({ status: 403, headers: head, contentType: 'application/json', body: '{"error":{"code":403,"message":"Missing or insufficient permissions.","status":"PERMISSION_DENIED"}}' }) : r.respond({ status: 503, headers: head, body: '' }); }; p.on('request', f);
-    for (how of ['html', '503', 'deny']) { await tap(p, how === 'html' ? 'pre-rup' : how === '503' ? 'ta-som' : 'bakong'); await p.evaluate(() => AG.cloud.sync()); q = await text(p); say('вместо базы ' + how + ': отметки на месте и ждут', /bayon.*ta-prohm/.test(await here(p)) && /Ждёт отправки/.test(q) && (how !== 'deny' || /не приняла/.test(q)), q); }
+    for (how of ['html', '503', 'deny']) { await tap(p, how === 'html' ? 'pre-rup' : how === '503' ? 'ta-som' : 'bakong'); await p.evaluate(() => AG.cloud.sync()); q = await text(p); say('вместо базы ' + how + ': отметки на месте и ждут', /bayon.*ta-prohm/.test(await here(p)) && /Ждёт отправки/.test(q) && (how !== 'deny' || /не пускает/.test(q)), q); }
     p.off('request', f); await p.setRequestInterception(false); await p.evaluate(() => AG.cloud.wake()); d = await wait(() => inBase(u), v => v.v.split(',').length === 5); say('база ожила: всё дошло', d.v === 'bakong,bayon,pre-rup,ta-prohm,ta-som', d.v);
     /* запрос завис, связь вернулась, и только потом он оборвался: ждать минуту нельзя */
     await p.setRequestInterception(true); const held = [], hold = r => { if (r.url().startsWith(DB)) held.push(r); else r.continue(); }; p.on('request', hold); await tap(p, 'ta-keo'); await wait(async () => held.length, n => n > 0); await p.evaluate(() => { window.dispatchEvent(new Event('online')); }); p.off('request', hold); const t0 = Date.now(); await Promise.all(held.map(r => r.abort())); await p.setRequestInterception(false); d = await wait(() => inBase(u), v => /ta-keo/.test(v.v)); say('запрос завис на границе связи: отметка дошла сразу, как она вернулась', /ta-keo/.test(d.v) && Date.now() - t0 < 4000, Date.now() - t0 + ' мс'); await tap(p, 'ta-keo'); await wait(() => inBase(u), v => !/ta-keo/.test(v.v));
     /* вход отозван: учётную запись отключили, потом вернули */
     const off = v => ask(AUTH + '/identitytoolkit.googleapis.com/v1/projects/' + ID + '/accounts:update', json({ localId: u.uid, disableUser: v }, admin)); await off(true); await p.evaluate(() => { const n = Date.now; Date.now = () => n() + 2 * 3600e3; return AG.cloud.sync(); }); await sleep(200);
-    const toast = await p.evaluate(() => !document.querySelector('#toast').hidden && document.querySelector('#toast-t').textContent); q = await text(p); say('вход отозван: сообщение, форма, отметки на месте', /войти заново/.test(toast) && /больше не действует/.test(q) && (await here(p)).split(',').length === 5, { toast, q }); await tap(p, 'bayon'); await off(false); await enter(p, u); d = await inBase(u); say('вошли снова: снятое без входа снялось и в базе', d.v === 'bakong,pre-rup,ta-prohm,ta-som', d.v);
+    const toast = await p.evaluate(() => !document.querySelector('#toast').hidden && document.querySelector('#toast-t').textContent); q = await text(p); say('вход отозван: сообщение, кнопка, отметки на месте', /войти заново/.test(toast) && /больше не действует/.test(q) && (await here(p)).split(',').length === 5, { toast, q }); await tap(p, 'bayon'); await off(false); await enter(p, u); d = await inBase(u); say('вошли снова: снятое без входа снялось и в базе', d.v === 'bakong,pre-rup,ta-prohm,ta-som', d.v);
   });
 
   await scene('чужие', async () => {
-    const u = await person('d'), x = await person('e'), body = { fields: { visited: { mapValue: { fields: { bayon: { timestampValue: new Date().toISOString() } } } } } }, as = (w, o) => Object.assign({}, o, { headers: Object.assign({ 'content-type': 'application/json' }, w ? { authorization: 'Bearer ' + w.id } : {}) }), put = { method: 'PATCH', body: JSON.stringify(body) }, del = { method: 'DELETE' }, url = DB + DOCS + '/' + u.uid;
+    const u = await person('d'), x = await person('e'), y = await person('f', 'example.org'), w0 = await (async () => { const r = await ask(AUTH + '/identitytoolkit.googleapis.com/v1/accounts:signUp?key=x', json({ email: 'g' + Date.now() + '@example.com', password: 'parol-parol', returnSecureToken: true })); return { uid: r.b.localId, id: r.b.idToken }; })(), body = { fields: { visited: { mapValue: { fields: { bayon: { timestampValue: new Date().toISOString() } } } } } }, as = (w, o) => Object.assign({}, o, { headers: Object.assign({ 'content-type': 'application/json' }, w ? { authorization: 'Bearer ' + w.id } : {}) }), put = { method: 'PATCH', body: JSON.stringify(body) }, del = { method: 'DELETE' }, url = DB + DOCS + '/' + u.uid;
     const st = async (w, o, to) => (await ask(to || url, as(w, o))).s; const own = [await st(u, put), await st(u)]; say('хозяин пишет и читает', own.join() === '200,200', own);
-    const r = { 'без входа читать': await st(null), 'без входа писать': await st(null, put), 'чужой читает': await st(x), 'чужой пишет': await st(x, put), 'чужой стирает': await st(x, del), 'хозяин стирает документ целиком': await st(u, del), 'чужой берёт весь список': await st(x, {}, DB + DOCS), 'хозяин берёт весь список': await st(u, {}, DB + DOCS), 'другая папка': await st(u, put, DB + DOCS.replace(/angkor$/, 'other/') + u.uid) };
+    const r = { 'без входа читать': await st(null), 'без входа писать': await st(null, put), 'чужой читает': await st(x), 'чужой пишет': await st(x, put), 'чужой стирает': await st(x, del), 'хозяин стирает документ целиком': await st(u, del), 'чужой берёт весь список': await st(x, {}, DB + DOCS), 'хозяин берёт весь список': await st(u, {}, DB + DOCS), 'другая папка': await st(u, put, DB + DOCS.replace(/angkor$/, 'other/') + u.uid),
+      'посторонний с Google пишет свой документ': await st(y, put, DB + DOCS + '/' + y.uid), 'посторонний читает свой': await st(y, {}, DB + DOCS + '/' + y.uid), 'почта не подтверждена': await st(w0, put, DB + DOCS + '/' + w0.uid), 'лишнее поле': await st(u, { method: 'PATCH', body: JSON.stringify({ fields: Object.assign({ notes: { stringValue: 'x' } }, body.fields) }) }) };
     say('остальным отказано', Object.values(r).every(v => v === 403), r);
   });
-  await b.close(); console.log(bad ? 'ОШИБОК: ' + bad : 'всё в порядке'); process.exit(bad ? 1 : 0);
+  await scene('чужие', async () => {
+    const y = await person('h', 'example.org'), A = await phone(), p = await visit(A); await tap(p, 'bayon'); await enter(p, y); const q = await text(p); say('вошёл посторонний: база не пускает, отметка на месте', /не пускает/.test(q) && await here(p) === 'bayon' && !await inBase(y), q);
+  });
+  google.close(); await b.close(); console.log(bad ? 'ОШИБОК: ' + bad : 'всё в порядке'); process.exit(bad ? 1 : 0);
 })().catch(e => { console.log('СБОЙ', e.message); process.exit(1); });
