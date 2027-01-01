@@ -236,7 +236,7 @@ for r in obj['routes']:
         if not (on_map(ax, ay) and on_map(bx, by)):   # одна из точек за краем карты: линии нет, время берётся из плана (go)
             legs.append({'a': ida, 'b': idb, 'off': True}); continue
         straight = math.hypot(ax - bx, ay - by)
-        if straight < 700:      # соседние точки: идём пешком по тропам, а если тропы петляют — по прямой
+        if straight < 700 and not leave:      # соседние точки: идём пешком по тропам, а если тропы петляют — по прямой; задан out — там ждёт водитель, едем
             na, _ = nearest(anynode, ax, ay); nb, _ = nearest(anynode, bx, by)
             p = path(na, nb) if na != nb else [na]
             line = [(ax, ay)] + [XY[n] for n in (p or [])] + [(bx, by)]
