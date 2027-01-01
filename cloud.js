@@ -1,4 +1,4 @@
-/* Посещённые места в закрытой базе: Firebase Firestore, вход по почте и паролю. Библиотек Firebase здесь нет, хватает обычных запросов.
+/* Посещённые места в закрытой базе: Firebase Firestore, вход через Google. Библиотек Firebase здесь нет, хватает обычных запросов.
    Главная копия для работы — в телефоне (store в app.js): отметка ставится сразу и без сети, а база догоняет. Туда уходят только посещённые места: ни заметок, ни снимков, ни геопозиции.
 
    Сверка в три стороны. cloud.base — какой база была в прошлый раз. Место, которое с тех пор поменялось только здесь, уходит в базу; только там — приходит сюда;
@@ -7,15 +7,15 @@
 (function () {
   'use strict';
   const AG = window.AG, { store, h } = AG;
-  /* Проект Firebase. Это не секрет: key только называет проект, а читать и писать не даёт. Пускают пароль и правила доступа (tools/cloud/firestore.rules). Пусто — базы нет, отметки живут в браузере.
-     ANGKOR_CLOUD подставляют проверки: там вместо серверов Google эмулятор */
-  const P = Object.assign({ key: '', id: '', login: 'https://identitytoolkit.googleapis.com', token: 'https://securetoken.googleapis.com', db: 'https://firestore.googleapis.com' }, window.ANGKOR_CLOUD);
-  const ready = !AG.IN_CLAUDE && !!(P.key && P.id);
+  /* Какой это проект Firebase, сайт не знает: репозиторий публичный, а проект у владельца общий с другими страницами. Имя проекта приносит личная ссылка #base=<имя>/<ключ>,
+     телефон помнит его в cloudTo. Ссылка даёт только кнопку «Войти»: читать и писать пускают вход через Google и правила доступа. ANGKOR_CLOUD подставляют проверки: там эмулятор */
+  const at = () => Object.assign({ key: '', id: '', ask: 'https://accounts.google.com/o/oauth2/v2/auth', login: 'https://identitytoolkit.googleapis.com', token: 'https://securetoken.googleapis.com', db: 'https://firestore.googleapis.com' }, store.get('cloudTo', null), window.ANGKOR_CLOUD);
+  const ready = () => { const p = at(); return !AG.IN_CLAUDE && !!(p.key && p.id); };
 
-  /* cloud: uid, email, rt — пропуск, по которому выдают часовые ключи (пустой — пора войти заново), base — место → когда посещено, как было в базе. Пароль не храним */
-  const who = () => { const s = ready && store.get('cloud', null); return s && s.uid ? s : null; };
+  /* cloud: uid, email, rt — пропуск, по которому выдают часовые ключи (пустой — пора войти заново), base — место → когда посещено, как было в базе */
+  const who = () => { const s = ready() && store.get('cloud', null); return s && s.uid ? s : null; };
   const marks = () => store.get('visited', {}), diff = s => { const a = marks(), b = s.base || {}; return [...new Set(Object.keys(a).concat(Object.keys(b)))].filter(id => +a[id] !== b[id] && (a[id] || b[id])).sort(); };
-  let key = null, trouble = '', busy = null, more = false, soon = 0, retry = 0, fails = 0, last = 0, box = null;   /* key — часовой ключ, trouble — почему не вышло: 'net' — нет связи, иначе ответ сервера */
+  let key = null, trouble = '', busy = null, more = false, soon = 0, retry = 0, fails = 0, last = 0, box = null;   /* key — часовой ключ, trouble — почему не вышло: 'net' — нет связи, 'deny' — правила не пускают, иначе ответ сервера */
 
   /* запрос; ошибка: net — ответа нет, code — что сказал сервер */
   async function call(url, o) {
@@ -29,14 +29,14 @@
   const keep = (uid, id, sec) => { key = { uid, id, till: Date.now() + (+sec || 3600) * 1e3 - 300e3 }; };
   async function pass(s) {
     if (key && key.uid === s.uid && Date.now() < key.till) return key.id;
-    const r = await call(P.token + '/v1/token?key=' + P.key, post({ grant_type: 'refresh_token', refresh_token: s.rt }, 'application/x-www-form-urlencoded')); keep(s.uid, r.id_token, r.expires_in); return key.id;
+    const r = await call(at().token + '/v1/token?key=' + at().key, post({ grant_type: 'refresh_token', refresh_token: s.rt }, 'application/x-www-form-urlencoded')); keep(s.uid, r.id_token, r.expires_in); return key.id;
   }
 
   /* ---------- база ---------- */
   /* один документ на человека: visited — место → время посещения */
-  const ROOT = 'projects/' + P.id + '/databases/(default)/documents', name = s => ROOT + '/angkor/' + s.uid;
+  const root = () => 'projects/' + at().id + '/databases/(default)/documents', name = s => root() + '/angkor/' + s.uid;
   async function doc(s, path, o) {
-    const go = async () => call(P.db + '/v1/' + path, Object.assign({}, o, { headers: { authorization: 'Bearer ' + await pass(s), 'content-type': 'application/json' } }));
+    const go = async () => call(at().db + '/v1/' + path, Object.assign({}, o, { headers: { authorization: 'Bearer ' + await pass(s), 'content-type': 'application/json' } }));
     try { return await go(); } catch (e) { if (e.http !== 401 || !key) throw e; key = null; return go(); }   /* часы телефона спешат или отстают: ключ кончился раньше, чем мы думали */
   }
   const dates = d => { const f = d.fields && d.fields.visited && d.fields.visited.mapValue.fields || {}, out = {}; Object.keys(f).sort().forEach(id => { out[id] = Date.parse(f[id].timestampValue) || 1; }); return out; };
@@ -45,7 +45,7 @@
   async function push(s, far, ids) {
     const a = marks(), fields = {}, sent = {}; ids.forEach(id => { sent[id] = a[id] ? +a[id] : 0; if (a[id]) fields[id] = { timestampValue: new Date(+a[id]).toISOString() }; });
     const w = { update: { name: name(s), fields: { visited: { mapValue: { fields } } } }, updateMask: { fieldPaths: ids.map(id => 'visited.`' + id + '`') }, currentDocument: far ? { updateTime: far.at } : { exists: false } };
-    try { await doc(s, ROOT + ':commit', { method: 'POST', body: JSON.stringify({ writes: [w] }) }); }
+    try { await doc(s, root() + ':commit', { method: 'POST', body: JSON.stringify({ writes: [w] }) }); }
     catch (e) { if (e.http === 409 || e.code === 'FAILED_PRECONDITION') return false; throw e; }
     return sent;
   }
@@ -69,7 +69,7 @@
   function sync() {
     clearTimeout(soon); clearTimeout(retry); soon = retry = 0; const s = who(); if (!s || !s.rt) return Promise.resolve(); if (busy) { more = true; return busy; }
     busy = (async () => { do { more = false; await round(); } while (more); trouble = ''; fails = 0; last = Date.now(); })().catch(e => {
-      trouble = e.net ? 'net' : e.message; const s = who();
+      trouble = e.net ? 'net' : e.code === 'PERMISSION_DENIED' ? 'deny' : e.message; const s = who();
       if (GONE.includes(e.say) && s) { trouble = ''; key = null; store.set('cloud', Object.assign({}, s, { rt: '' })); AG.toast('База посещённых мест просит войти заново.', 'Войти', () => AG.go('day')); }
       /* пробуем снова через 5, 15 и дальше через 60 секунд; если за это время просили сверку (связь вернулась, пока прежний запрос висел), — почти сразу */
       else { if (!e.net) AG.log('база', e); retry = setTimeout(() => { if (!document.hidden) sync(); }, more ? 400 : [5e3, 15e3, 60e3][Math.min(fails++, 2)]); more = false; }
@@ -79,36 +79,63 @@
   function touch() { if (!who()) return; clearTimeout(soon); soon = setTimeout(sync, 800); paint(); }
   const flush = () => { if (soon) sync(); }, wake = () => { if (trouble || Date.now() - last > 60e3) sync(); };
 
-  async function login(email, word) {
-    const r = await call(P.login + '/v1/accounts:signInWithPassword?key=' + P.key, post({ email, password: word, returnSecureToken: true })), old = store.get('cloud', null);
-    keep(r.localId, r.idToken, r.expiresIn); trouble = ''; store.set('cloud', { uid: r.localId, email: r.email || email, rt: r.refreshToken, base: old && old.uid === r.localId ? old.base || {} : {} }); return sync();
+  /* ---------- вход через Google ---------- */
+  /* Уходим на страницу Google и возвращаемся сюда с разовым ключом в адресе, по нему база выдаёт свой пропуск. Страница целиком, а не всплывающее окно: его режут и браузеры, и запуск с домашнего экрана.
+     ticket — этот ключ: не хватило связи обменять его — он ещё пригодится; hint — что сказать под кнопкой; going — вход идёт */
+  const PAGE = location.origin + location.pathname.replace(/index\.html$/, ''), ENTER = 'angkor.enter'; let ticket = null, hint = '', going = false, word = '';
+  async function enter() {
+    if (going) return; going = true; hint = ''; paint();
+    try {
+      if (ticket && Date.now() < ticket.till) return await finish();
+      const r = await call(at().login + '/v1/accounts:createAuthUri?key=' + at().key, post({ providerId: 'google.com', continueUri: PAGE })), id = new URL(r.authUri).searchParams.get('client_id'), old = store.get('cloud', null);
+      const state = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join(''); localStorage.setItem(ENTER, JSON.stringify({ state, till: Date.now() + 15 * 60e3 }));
+      const q = { client_id: id, redirect_uri: PAGE, response_type: 'token', scope: 'openid email', state }; if (old && old.email) q.login_hint = old.email; else q.prompt = 'select_account';
+      store.flush(); location.assign(at().ask + '?' + new URLSearchParams(q)); setTimeout(() => { going = false; paint(); }, 8e3);   /* страница Google так и не открылась — кнопка снова живая */
+    } catch (e) { fell(e); }
   }
-  function logout() { clearTimeout(soon); soon = 0; key = null; trouble = ''; store.set('cloud', null); paint(); }
+  async function finish() {
+    const r = await call(at().login + '/v1/accounts:signInWithIdp?key=' + at().key, post({ requestUri: 'http://localhost', postBody: new URLSearchParams({ access_token: ticket.v, providerId: 'google.com' }).toString(), returnSecureToken: true })), old = store.get('cloud', null);
+    ticket = null; if (!r.idToken) throw new Error('вход не подтверждён'); keep(r.localId, r.idToken, r.expiresIn); trouble = ''; going = false;
+    store.set('cloud', { uid: r.localId, email: r.email || '', rt: r.refreshToken, base: old && old.uid === r.localId ? old.base || {} : {} }); return sync();
+  }
+  function fell(e) { going = false; if (!e.net) { ticket = null; AG.log('вход в базу', e); } hint = e.net ? 'Нет связи с базой. Попробуй ещё раз.' : e.say === 'USER_DISABLED' ? 'Этот вход отключён в консоли Firebase.' : e.say === 'INVALID_IDP_RESPONSE' ? 'Google не подтвердил вход. Попробуй ещё раз.' : 'Войти не получилось: ' + e.message + '.'; paint(); }
+  /* что принёс адрес страницы: ссылка подключения или ответ Google. Сразу убираем это из адреса: там ключ */
+  function take() {
+    const q = new URLSearchParams(location.hash.slice(1)), to = q.get('base'), state = q.get('state'); if (AG.IN_CLAUDE || !(to || (state && (q.has('access_token') || q.has('error'))))) return false;
+    try { history.replaceState(null, '', '#day'); } catch (e) { location.hash = 'day'; }
+    if (to) {
+      const [id, key] = to.split('/'), s = who();
+      if (!/^[a-z][a-z0-9-]{3,29}$/.test(id) || !/^AIza[\w-]{35}$/.test(key || '')) word = 'Ссылка на базу неполная. Скопируй её целиком.';
+      else if (s && at().id !== id) word = 'Этот телефон подключён к другой базе. Сначала выйди из неё.';
+      else store.set('cloudTo', { id, key });
+      return true;
+    }
+    let was = null; try { was = JSON.parse(localStorage.getItem(ENTER)); localStorage.removeItem(ENTER); } catch (e) { was = null; }
+    if (!was || was.state !== state || Date.now() > was.till) hint = 'Этот вход начинали не здесь или слишком давно. Попробуй ещё раз.';
+    else if (q.has('error')) hint = q.get('error') === 'access_denied' ? 'Вход отменён.' : 'Google не пустил: ' + q.get('error').slice(0, 60) + '.';
+    else { ticket = { v: q.get('access_token'), till: Date.now() + (+q.get('expires_in') || 3600) * 1e3 - 60e3 }; going = true; }
+    return true;
+  }
+  function arrive() { if (word) AG.toast(word, 'Понятно', () => {}); word = ''; if (ticket) finish().catch(fell); }
+  take();
+  function logout() { clearTimeout(soon); soon = 0; key = null; trouble = ''; hint = ''; store.set('cloud', null); paint(); }
 
   /* ---------- карточка на вкладке «День» ---------- */
   const places = n => n + (n % 10 === 1 && n % 100 !== 11 ? ' место' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? ' места' : ' мест');
-  const WHY = { INVALID_LOGIN_CREDENTIALS: 'Почта или пароль не подошли.', INVALID_PASSWORD: 'Почта или пароль не подошли.', EMAIL_NOT_FOUND: 'Почта или пароль не подошли.', INVALID_EMAIL: 'В адресе почты ошибка.', USER_DISABLED: 'Этот вход отключён в консоли Firebase.', TOO_MANY_ATTEMPTS_TRY_LATER: 'Слишком много попыток. Подожди несколько минут.' };
-  function form(email) {
-    const mail = h('input', { class: 'field', type: 'email', name: 'email', id: 'cloud-mail', placeholder: 'Почта', 'aria-label': 'Почта', autocomplete: 'username', required: true, value: email || '' }), word = h('input', { class: 'field', type: 'password', name: 'password', id: 'cloud-word', placeholder: 'Пароль', 'aria-label': 'Пароль', autocomplete: 'current-password', required: true });
-    const say = h('p', { class: 'small bad', role: 'alert', hidden: true }), b = h('button', { class: 'btn primary', type: 'submit' }, 'Войти');
-    return h('form', { class: 'login', onsubmit: async e => {
-      e.preventDefault(); if (b.disabled) return; b.disabled = true; b.textContent = 'Вхожу…'; say.hidden = true;
-      try { await login(mail.value.trim(), word.value); } catch (er) { say.textContent = er.net ? 'Нет связи с базой. Попробуй ещё раз.' : WHY[er.say] || 'База ответила: ' + er.message + '.'; say.hidden = false; b.disabled = false; b.textContent = 'Войти'; }
-    } }, mail, word, say, b);
-  }
+  const gate = () => [hint ? h('p', { class: 'small bad', role: 'alert', text: hint }) : null, h('div', { class: 'row-btns' }, h('button', { class: 'btn primary', type: 'button', disabled: going, onclick: enter }, going ? 'Вхожу…' : 'Войти через Google'))];
   function paint() {
     if (!box) return; const s = who(); box.textContent = '';
-    if (!s) return box.append(h('p', { class: 'small muted', text: 'Отметки можно хранить в закрытой базе. Они не пропадут, если очистить браузер или сменить телефон, и видны только тому, кто вошёл.' }), form());
-    if (!s.rt) return box.append(h('p', { class: 'small bad', text: 'Вход в базу больше не действует: сменился пароль или вход отозван. Новые отметки пока лежат только в телефоне.' }), form(s.email));
+    if (!s) return box.append(h('p', { class: 'small muted', text: 'Отметки можно хранить в закрытой базе. Они не пропадут, если очистить браузер или сменить телефон, и видны только тому, кто вошёл.' }), ...gate().filter(Boolean));
+    if (!s.rt) return box.append(h('p', { class: 'small bad', text: 'Вход в базу больше не действует. Новые отметки пока лежат только в телефоне.' }), ...gate().filter(Boolean));
     const n = diff(s).length, all = Object.keys(s.base || {}).length, wait = n ? 'Ждёт отправки: ' + places(n) + '. ' : '';
-    const text = trouble === 'net' ? wait + (n ? 'Отправлю, когда появится связь.' : 'Сейчас нет связи с базой. Неотправленных отметок нет.') : trouble ? wait + 'База не приняла запрос: ' + trouble + '.' : busy || n ? 'Сверяю с базой…' : 'Сохранено в закрытой базе: ' + places(all) + '.';
+    const text = trouble === 'net' ? wait + (n ? 'Отправлю, когда появится связь.' : 'Сейчас нет связи с базой. Неотправленных отметок нет.') : trouble === 'deny' ? wait + 'База не пускает этот вход: в правилах доступа его нет.' : trouble ? wait + 'База не приняла запрос: ' + trouble + '.' : busy || n ? 'Сверяю с базой…' : 'Сохранено в закрытой базе: ' + places(all) + '.';
     box.append(h('p', { class: 'small' + (trouble && trouble !== 'net' ? ' bad' : ''), role: 'status', text }), h('p', { class: 'small muted', text: 'Вход: ' + s.email }),
       h('div', { class: 'row-btns' }, trouble ? h('button', { class: 'btn', type: 'button', onclick: sync }, 'Повторить') : null, h('button', { class: 'btn quiet', type: 'button', onclick: logout }, 'Выйти')));
   }
-  function card() { if (!ready) return null; box = h('div', { class: 'cloud' }); paint(); return box; }
+  function card() { if (!ready()) return null; box = h('div', { class: 'cloud' }); paint(); return box; }
 
   Object.assign(AG.cloud, {
-    init() { if (!ready) return; window.addEventListener('online', sync); document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); }); window.addEventListener('pagehide', flush); },
+    init() { if (AG.IN_CLAUDE) return; arrive(); window.addEventListener('hashchange', () => { if (take()) { AG.go('day'); arrive(); } }); window.addEventListener('online', sync); document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); }); window.addEventListener('pagehide', flush); },
     sync, touch, wake, card, on: () => !!who()
   });
 })();
