@@ -15,7 +15,8 @@
   const cl = (v, a, b) => Math.max(a, Math.min(b, v));
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   let W = 0, H = 0, dpr = 1, raf = 0, inited = false, fitted = false, pal = null, forestPat = null, scene = null, layer = store.get('layer', '3d'), anim = null, lift = 108;   /* lift — сколько места снизу занимает карточка */
-  const is3 = () => layer === '3d' && !!scene, docked = () => state.sel || state.pt;   /* docked — внизу открыта карточка места или детали */
+  let down = null;                                  /* 3D временно не работает, вместо неё план; здесь — каким был вид */
+  const is3 = () => layer === '3d' && !!scene && !down, docked = () => state.sel || state.pt;   /* docked — внизу открыта карточка места или детали */
 
   /* ---------- данные ---------- */
   function dec(a) {
@@ -102,7 +103,7 @@
 
   /* ---------- движение ---------- */
   let whole = true;                                 /* false — изменились только подписи, сцену под ними не пересчитываем */
-  function redraw() { whole = true; if (!raf && inited) raf = requestAnimationFrame(tick); }
+  function redraw() { whole = true; if (!raf && inited) { raf = requestAnimationFrame(tick); AG.remember(); } }
   function retext() { if (!raf && inited) raf = requestAnimationFrame(tick); }
   function tick(now) { raf = 0; const w = whole || !!anim; whole = false; if (anim && !anim(now)) anim = null; draw(w); if (anim) redraw(); }
   const turn = (a, b) => ((b - a + 180) % 360 + 360) % 360 - 180;
@@ -120,7 +121,7 @@
       t0 = t0 || now; const t = cl((now - t0) / T1, 0, 1), e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(2 - 2 * t, 3) / 2, p = at(e);
       if (t >= 1) { Object.assign(view, b); return false; } view.cx = a.cx + dx * p[0]; view.cy = a.cy + dy * p[0]; view.z = W / p[1]; view.rot = a.rot + dr * e; view.tilt = a.tilt + (b.tilt - a.tilt) * e; return true;
     };
-    redraw();
+    anim.to = b; redraw();
   }
 
   /* ---------- план: отрисовка ---------- */
@@ -153,9 +154,12 @@
 
   function draw(w) {
     if (!W) return;
+    /* холст подписей браузер тоже может отобрать. Вернёт сам (contextrestored), а если забыл — поможет новый размер */
+    if (ctx.isContextLost && ctx.isContextLost()) { clearTimeout(mute); mute = setTimeout(() => { if (ctx.isContextLost()) cv.width = Math.round(W * dpr); redraw(); }, 800); return; }
     if (!pal) palette();
     clamp();
-    if (is3()) draw3(w); else drawPlan();
+    if (is3()) try { if (scene.lost) doubt(); draw3(w); } catch (e) { AG.log('карта 3D', e); sink(); }
+    if (!is3()) drawPlan();
     const z = view.z, step = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].find(s => s * z >= 36) || 20000;
     $('#scale-bar').style.width = Math.round(step * z) + 'px';
     $('#scale-t').textContent = step < 1000 ? step + ' м' : (step / 1000) + ' км';
@@ -213,7 +217,7 @@
     const drive = legs.filter(l => !l.walk), walk = legs.filter(l => l.walk), F = heads(Math.hypot(W, H) / 2 / view.z);
     lines(drive); stroke(pal.surface, 7); lines(drive); stroke(pal.accent, 4);
     lines(walk); stroke(pal.surface, 5); lines(walk); stroke(pal.accent, 2.6, [1, 6]);
-    GL.HEAD.forEach((q, i) => { points(F, q); ctx.fillStyle = i ? pal.accent : pal.surface; ctx.fill(); });
+    (GL ? GL.HEAD : []).forEach((q, i) => { points(F, q); ctx.fillStyle = i ? pal.accent : pal.surface; ctx.fill(); });
   }
   function points(F, shape) { ctx.beginPath(); F.forEach(h => { shape.forEach((q, i) => { const x = h[0] + (h[2] * q[0] - h[3] * q[1]) * h[4] / view.z, y = h[1] + (h[3] * q[0] + h[2] * q[1]) * h[4] / view.z; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); }); }
 
@@ -353,14 +357,51 @@
     });
   }
   const inBox = (b, m) => (x, y) => (x > b[0] - m && x < b[2] + m && y > b[1] - m && y < b[3] + m ? 0.2 : 9);
+  /* Точка «я здесь» и луч взгляда: отдельный слой #me поверх холста, поэтому компас поворачивает луч, не перерисовывая карту. Круг погрешности и луч лежат на земле и наклоняются вместе с ней:
+     рисуем их в пикселях, как на плане, а matrix кладёт на место. Носик — на экране, чтобы в наклонённой карте не прятался за точкой */
+  const me = $('#me'), BEAM = 76; let fan = 0;
   function drawMe() {
-    const p = AG.pos(); if (!p || p.src !== 'gps' || !onMap(p)) return;
-    const wx = X(p.lon), wy = Y(p.lat), c = is3() ? scene.cam : null, at = (a, b) => (c ? GL.project(c, a, b, 0) : [sx(a), sy(b), view.z]), o = at(wx, wy); if (!o) return;
-    const R = Math.max(10 / o[2], p.acc || 0), path = (r, a0, a1, n) => { for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n, q = at(wx + r * Math.sin(a), wy + r * Math.cos(a)); if (q) ctx.lineTo(q[0], q[1]); } };
-    ctx.beginPath(); path(R, 0, 6.2832, 40); ctx.closePath(); ctx.globalAlpha = 0.18; ctx.fillStyle = pal.me; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = 1; ctx.strokeStyle = pal.me; ctx.stroke();
-    const hd = AG.cam.heading && AG.cam.heading();
-    if (hd != null) { const a = hd * Math.PI / 180; ctx.beginPath(); ctx.moveTo(o[0], o[1]); path(30 / o[2], a - 0.45, a + 0.45, 8); ctx.closePath(); ctx.globalAlpha = 0.4; ctx.fillStyle = pal.me; ctx.fill(); ctx.globalAlpha = 1; }
-    ctx.beginPath(); ctx.arc(o[0], o[1], 7, 0, 7); ctx.fillStyle = pal.me; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+    if (!me) return; const p = AG.pos(), here = p && p.src === 'gps' && onMap(p) && W ? [X(p.lon), Y(p.lat)] : null, c = here && is3() ? scene.cam : null;
+    const at = (a, b) => (c ? GL.project(c, a, b, scene.floor(here[0], here[1])) : [sx(a), sy(b), view.z]), o = here && (c || !is3()) ? at(here[0], here[1]) : null; me.toggleAttribute('hidden', !o); if (!o) return;
+    const s = 12 / o[2], e = at(here[0] + s, here[1]), n = at(here[0], here[1] + s), h = AG.compass.heading(), put = (q, k, v) => { q = $(q, me); if (q.getAttribute(k) !== v) q.setAttribute(k, v); }; if (!e || !n) return;
+    me.classList.toggle('old', !!p.old); me.classList.toggle('aimed', h != null);
+    put('.land', 'transform', 'matrix(' + [(e[0] - o[0]) / 12, (e[1] - o[1]) / 12, (n[0] - o[0]) / 12, (n[1] - o[1]) / 12, o[0], o[1]].map(v => v.toFixed(3)).join() + ')');
+    put('.acc', 'r', Math.min(Math.max(10, (p.acc || 0) * o[2]), 4 * Math.max(W, H)).toFixed(1)); put('.dot', 'cx', o[0].toFixed(1)); put('.dot', 'cy', o[1].toFixed(1)); if (h == null) return;
+    const w = Math.round(AG.compass.spread()); if (w !== fan) { fan = w; const x = BEAM * Math.sin(w * Math.PI / 180), y = BEAM * Math.cos(w * Math.PI / 180); put('.beam', 'd', 'M0 0L' + -x + ' ' + y + 'A' + BEAM + ' ' + BEAM + ' 0 0 0 ' + x + ' ' + y + 'Z'); }
+    const a = h * Math.PI / 180, dx = (e[0] - o[0]) * Math.sin(a) + (n[0] - o[0]) * Math.cos(a), dy = (e[1] - o[1]) * Math.sin(a) + (n[1] - o[1]) * Math.cos(a);
+    put('.beam', 'transform', 'rotate(' + (-h).toFixed(1) + ')'); put('.nose', 'transform', 'translate(' + o[0].toFixed(1) + ' ' + o[1].toFixed(1) + ') rotate(' + (Math.atan2(dx, -dy) * 180 / Math.PI).toFixed(1) + ')');
+  }
+
+  /* ---------- сбои 3D ----------
+     Видеокарту браузер у страницы иногда отбирает: в фоне, при нехватке памяти, при сбое драйвера. Обычно возвращает сразу (webglcontextrestored). Не вернул за полторы секунды или сцена не собралась —
+     показываем план с подписями, маршрутом и метками, а 3D заводим заново, на новом холсте: через 3 секунды, потом всё реже, но не реже раза в полминуты, и ещё при возврате на страницу.
+     После нескольких падений подряд Chrome минуты две вообще не даёт странице WebGL. */
+  let mute = 0, wait = 0, fails = 0;
+  function doubt() { if (!wait) wait = setTimeout(() => { wait = 0; if (scene.lost && is3()) sink(); }, 1500); }
+  function sink() {
+    if (!down) { down = Object.assign({}, view); anim = null; view.rot = view.tilt = 0; if (W) clamp(); down.as = spot3(); paintLayer(); redraw(); }
+    clearTimeout(wait); wait = scene || fails < 4 ? setTimeout(() => { wait = 0; if (!document.hidden) revive(); }, Math.min(30e3, 3000 * Math.pow(2, fails++))) : 0;   /* сцены не было ни разу — браузер её, видимо, и не умеет */
+  }
+  function revive() {
+    if (!down) return; clearTimeout(wait); wait = 0;
+    if (!scene || scene.lost || fails > 1) { const old = $('#gl'), c = old.cloneNode(); old.replaceWith(c); const s = stage(); if (s) scene = s; }
+    if (!scene || scene.lost) return sink();
+    const d = down, same = d.as === spot3(); down = null; anim = null; Object.assign(view, { rot: d.rot, tilt: d.tilt }, same ? { cx: d.cx, cy: d.cy, z: d.z } : null); paintLayer(); redraw();
+  }
+  const spot3 = () => [view.cx, view.cy, view.z].join();   /* план у́же, чем 3D: если его не двигали, возвращаемся ровно туда, где были */
+  function stage() {
+    let s = null; try { s = GL && AG.models ? GL.create($('#gl'), LY, BOUNDS) : null; } catch (e) { AG.log('карта 3D', e); }
+    if (s) { s.onLost = redraw; s.onRestore = () => { if (down && s === scene) revive(); else redraw(); }; } return s;
+  }
+  /* вернулись на страницу: пока её не было видно, браузер мог забрать холсты и ничего об этом не сказать */
+  function wake() { if (!inited) return; fails = 0; pal = null; resize(); if (down) revive(); [300, 1500].forEach(ms => setTimeout(redraw, ms)); }
+
+  /* что на карте сейчас: app.js запоминает это и возвращает, когда страницу открывают снова */
+  const saved = () => { const v = Object.assign({}, anim && anim.to || view, down); return { v: [v.cx, v.cy, v.z, v.rot, v.tilt].map(n => +n.toPrecision(7)), sel: state.sel, pt: state.pt, det: state.det }; };
+  function restore(o) {
+    if (!o || !Array.isArray(o.v) || o.v.length !== 5 || !o.v.every(Number.isFinite)) return;
+    [view.cx, view.cy, view.z, view.rot, view.tilt] = o.v; if (down) down = Object.assign({}, view, { as: spot3() }); if (!is3()) view.rot = view.tilt = 0; fitted = true;
+    if (o.pt && byId[o.pt.id] && (byId[o.pt.id].pts || [])[o.pt.n]) pick(o.pt.id, o.pt.n, 'stay'); else if (byId[o.sel]) select(o.sel, false); if (byId[o.det]) state.det = o.det;
   }
 
   /* ---------- 3D: кадр и подписи ---------- */
@@ -832,7 +873,7 @@
 
   /* ---------- слой, компас, подсказка ---------- */
   function setLayer(l, quiet) {
-    if (l === layer || (l === '3d' && !scene)) return; const flat = l === 'plan';
+    if (down && l === '3d') return revive(); if (l === layer || (l === '3d' && !scene)) return; const flat = l === 'plan';
     const swap = () => { layer = l; store.set('layer', l); paintLayer(); };
     if (flat && !quiet && !calm.matches) { fly({ rot: 0, tilt: 0 }, 420); const a = anim; anim = now => { const go = a(now); if (!go) { swap(); view.rot = view.tilt = 0; } return go; }; return; }
     swap(); if (flat) view.rot = view.tilt = 0; else if (quiet) Object.assign(view, { rot: ROT, tilt: TILT }); else fly({ rot: ROT, tilt: TILT }, 700); redraw();
@@ -951,8 +992,8 @@
 
   function init() {
     load(); inited = true;
-    try { scene = GL && AG.models ? GL.create($('#gl'), LY, BOUNDS) : null; } catch (e) { scene = null; }
-    if (scene) scene.onRestore = redraw; else { layer = 'plan'; } if (!is3()) view.rot = view.tilt = 0;
+    scene = stage(); if (!scene && layer === '3d') sink(); if (!is3()) view.rot = view.tilt = 0;
+    cv.addEventListener('contextrestored', () => { pal = null; redraw(); }); AG.compass.on(drawMe);
     paintLayer(); gestures(); compass(); cardSwipe(); hint();
     $('#z-in').addEventListener('click', () => smoothZoom(W / 2, H / 2, 1.7));
     $('#z-out').addEventListener('click', () => smoothZoom(W / 2, H / 2, 1 / 1.7));
@@ -968,7 +1009,7 @@
     if (document.fonts && document.fonts.load) Promise.all([document.fonts.load('15px Forum'), document.fonts.load('500 12px "Golos Text"')]).then(() => { wraps.clear(); redraw(); }, () => {});
   }
   /* портрет храма для карточки; false — показать нечего */
-  const portrait = (id, canvas, o) => { if (!scene || !AG.models.M[id]) return false; const ok = scene.portrait(id, canvas, Object.assign({ dark: isDark() }, o)); if (ok && state.tab === 'map' && !state.open) redraw(); return ok; };
+  const portrait = (id, canvas, o) => { if (!scene || !AG.models.M[id]) return false; let ok = false; try { ok = scene.portrait(id, canvas, Object.assign({ dark: isDark() }, o)); } catch (e) { AG.log('портрет', e); } if (ok && state.tab === 'map' && !state.open) redraw(); return ok; };
 
-  Object.assign(AG.map, { init, resize, redraw, select, setKing, showOn, showPt, showDetails, onPos: paintFx, center, onMap, setRoute, routeText, setLayer, portrait, debug: () => ({ view, W, H, layer: is3() ? '3d' : 'plan', route: routeId, heads: () => heads(1e6), box: routeBox(), core: CORE, busy: !!anim, stats: scene ? scene.stats() : null, shown: shown.map(s => s.id || s.ids).filter(Boolean), pins: shown.map(s => s.pt || s.pts).filter(Boolean), at: shown.filter(s => s.xy).map(s => (s.pt || s.pts).concat(s.xy)), live: (l => l && { id: l.d.id, a: l.a })(whose()), chip: chipKey }) });
+  Object.assign(AG.map, { init, resize, redraw, wake, saved, restore, select, setKing, showOn, showPt, showDetails, onPos: paintFx, center, onMap, setRoute, routeText, setLayer, portrait, debug: () => ({ view, W, H, layer: is3() ? '3d' : 'plan', route: routeId, heads: () => heads(1e6), box: routeBox(), core: CORE, busy: !!anim, stats: scene ? scene.stats() : null, shown: shown.map(s => s.id || s.ids).filter(Boolean), pins: shown.map(s => s.pt || s.pts).filter(Boolean), at: shown.filter(s => s.xy).map(s => (s.pt || s.pts).concat(s.xy)), live: (l => l && { id: l.d.id, a: l.a })(whose()), chip: chipKey, down: !!down }) });
 })();

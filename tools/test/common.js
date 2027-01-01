@@ -4,9 +4,10 @@ const path = require('path'), fs = require('fs'), puppeteer = require('puppeteer
 const BASE = process.env.ANGKOR_URL || 'http://localhost:8765';
 const SHOTS = path.join(__dirname, 'shots'); fs.mkdirSync(SHOTS, { recursive: true });
 const shot = name => path.isAbsolute(name) ? name : path.join(SHOTS, name);
-async function open(extraArgs) {
+// gpu — с процессом видеокарты, который можно уронить (lost.js); рисует всё равно процессор.
+async function open(extraArgs, gpu) {
   const b = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: 'new',
-    args: ['--no-sandbox', '--disable-gpu', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'].concat(extraArgs || []) });
+    args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'].concat(gpu ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-process-crash-limit'] : '--disable-gpu', extraArgs || []) });
   const p = await b.newPage();
   await p.setViewport({ width: 390, height: 780, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   p.on('pageerror', e => console.log('PAGEERROR', String(e).slice(0, 300)));

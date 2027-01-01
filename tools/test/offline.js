@@ -22,6 +22,7 @@ const { BASE, shot, open, sleep, verdict } = require('./common');
   console.log('рассказ без сети:', await p.evaluate(() => ({ on: AG.Voice.on, file: AG.Voice.file, t: +AG.Voice.el.currentTime.toFixed(1), paused: AG.Voice.el.paused })));
   await p.evaluate(() => { AG.stopVoice(); AG.closeSheet(); });
   console.log('неудачные запросы без сети:', failed.filter(u => !/fonts/.test(u)));
+  console.log('журнал сбоев:', await p.evaluate(() => localStorage.getItem('angkor.log') || 'пуст'));
   await p.screenshot({ path: shot('offline.png') });
   await b.close();
 })();

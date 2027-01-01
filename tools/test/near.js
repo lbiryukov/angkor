@@ -6,8 +6,8 @@ const { BASE, open, sleep, fakeGps } = require('./common');
   const say = (name, ok, info) => { if (!ok) bad++; console.log((ok ? '✓ ' : '✗ ') + name + ' — ' + JSON.stringify(info)); };
   await p.goto(BASE + '/index.html#map', { waitUntil: 'load' });
   const at = (id, title) => p.evaluate((id, title) => { const q = AG.byId[id].pts.find(q => (title ? q.t === title : q.s && !q.o)), M = window.ANGKOR_MAP || {}, O = M.origin || [103.859, 13.4412], K = M.k || [108271, 110574], g = q.s[0].g; return { t: q.t, lat: g[1] / K[1] + O[1], lon: g[0] / K[0] + O[0] }; }, id, title);
-  /* новая вкладка: телефон стоит в этой точке; без точки — геопозиция выключена */
-  const stand = async g => { const q = await b.newPage(); await q.setViewport({ width: 390, height: 780, deviceScaleFactor: 1, isMobile: true, hasTouch: true }); await q.evaluateOnNewDocument(g ? fakeGps(g.lat, g.lon) : 'try{localStorage.clear()}catch(e){}'); await q.goto(BASE + '/index.html#map', { waitUntil: 'load' }); await sleep(1500); return q; };
+  /* новый читатель: телефон стоит в этой точке; без точки — геопозиция выключена. У каждого своё хранилище, иначе карта откроется там, где её закрыл прежний */
+  const stand = async g => { const q = await (await b.createBrowserContext()).newPage(); await q.setViewport({ width: 390, height: 780, deviceScaleFactor: 1, isMobile: true, hasTouch: true }); await q.evaluateOnNewDocument(g ? fakeGps(g.lat, g.lon) : 'try{localStorage.clear()}catch(e){}'); await q.goto(BASE + '/index.html#map', { waitUntil: 'load' }); await sleep(1500); return q; };
   const pins = q => q.evaluate(() => { const d = AG.map.debug(), c = document.querySelector('#ptchip'); return { live: d.live ? d.live.id : null, pins: d.pins.length, chip: c.hidden ? '' : c.innerText.replace(/\n/g, '') }; });
   const look = async (q, id, z) => { await q.evaluate((id, z) => { const m = AG.models.M[id].at; Object.assign(AG.map.debug().view, { cx: m[0], cy: m[1], z, rot: 0, tilt: 45 }); AG.map.redraw(); }, id, z); await sleep(900); return pins(q); };
   let q = await stand(null), v = await look(q, 'bayon', 0.8);

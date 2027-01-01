@@ -1,8 +1,10 @@
 /* Путеводитель по Ангкору: ядро. Данные, состояние, список, карточка, эпохи, день.
-   Карта живёт в mapview.js, камера и распознавание — в camera.js, фотографии — в photoview.js. Всё общее лежит в window.AG. */
+   Карта живёт в mapview.js, компас — в compass.js, камера и распознавание — в camera.js, фотографии — в photoview.js. Всё общее лежит в window.AG. */
 (function () {
   'use strict';
 
+  /* номер сохранённого набора, из которого открыта страница (sw.js); null — она пришла прямо из сети */
+  const SET = (document.currentScript && /[?&]v=(\w+)/.exec(document.currentScript.src) || [])[1] || null;
   const D = window.ANGKOR, T = D.temples, byId = {};
   T.forEach(t => { byId[t.id] = t; });
   const MAPD = window.ANGKOR_MAP || { routes: {} };
@@ -26,12 +28,44 @@
     kids.flat(2).forEach(c => { if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c))); });
     return e;
   }
+  const read = (key, d) => { try { return JSON.parse(localStorage.getItem(key)) || d; } catch (e) { return d; } };
+  const write = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch (e) { return false; } };   /* без хранилища живём в памяти */
+
+  /* Журнал сбоев: последние десять, остаётся в этом браузере. Скопировать его можно в «О приложении» */
+  const LOG = 'angkor.log';
+  function log(where, e) {
+    const m = String(e && e.message || e).slice(0, 240), L = read(LOG, []), q = L[L.length - 1]; if (window.console) console.error(where + ':', e);
+    if (q && q.w === where && q.m === m) { q.n = (q.n || 1) + 1; q.t = Date.now(); } else L.push({ t: Date.now(), w: where, m, v: SET });
+    write(LOG, L.slice(-10));
+  }
+  window.addEventListener('error', e => { if (e.message && e.lineno && String(e.filename).startsWith(location.origin)) log('страница', e.message + ' — ' + String(e.filename).split('/').pop() + ':' + e.lineno); });
+  window.addEventListener('unhandledrejection', e => log('фон', e.reason));
+
+  /* Настройки, отметки и заметки: живут в localStorage, копия — в кэше, потому что на телефоне хранилище изредка теряется целиком или отстаёт на последние секунды.
+     Перед записью перечитываем: в соседней вкладке могли поставить свою отметку. Словари (visited, notes…) раздаёт map: это всегда один и тот же объект, меняет его только put.
+     n — счётчик записей: по нему видно, какая копия новее. */
   const store = (() => {
-    const KEY = 'angkor.v1'; let mem = {};
-    try { mem = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { mem = {}; }
+    const KEY = 'angkor.v1', COPY = 'angkor-state-v1', maps = {}; let mem = {}, raw = null, torn = false, late = 0;   /* torn — в хранилище лежит то, что не прочитать */
+    const spread = () => { for (const k in maps) { const o = maps[k], v = mem[k] || {}; for (const i in o) if (!(i in v)) delete o[i]; Object.assign(o, v); } };
+    function pull() {                               /* true — в хранилище новое */
+      let s = null; try { s = localStorage.getItem(KEY); } catch (e) { return false; } if (s === raw || (s === null && raw !== null)) return false;
+      let o = null; try { o = JSON.parse(s); } catch (e) { o = null; } raw = s; torn = !o || typeof o !== 'object'; if (torn) return false; mem = o; spread(); return true;
+    }
+    function push() { mem.n = (mem.n || 0) + 1; raw = JSON.stringify(mem); torn = false; try { localStorage.setItem(KEY, raw); } catch (e) { /* без хранилища живём в памяти */ } clearTimeout(late); late = setTimeout(copy, 300); }
+    const open = () => (!window.caches || IN_CLAUDE ? Promise.reject(new Error('копия не ведётся')) : caches.open(COPY));
+    function copy() { clearTimeout(late); late = 0; if (raw && !torn) open().then(c => c.put('state.json', new Response(raw, { headers: { 'content-type': 'application/json' } }))).catch(() => {}); }
+    pull();
     return {
+      pull, flush: () => { if (late) copy(); },
       get: (k, d) => (k in mem ? mem[k] : d),
-      set(k, v) { mem[k] = v; try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch (e) { /* без хранилища живём в памяти */ } }
+      set(k, v) { pull(); if (JSON.stringify(mem[k]) === JSON.stringify(v)) return; mem[k] = v; if (maps[k]) spread(); push(); },
+      map(k) { if (!maps[k]) maps[k] = Object.assign({}, mem[k]); return maps[k]; },
+      put(k, id, v) { pull(); const o = Object.assign({}, mem[k]); if (v == null || v === false) delete o[id]; else o[id] = v; mem[k] = o; if (maps[k]) spread(); push(); },
+      /* хранилище пусто, испорчено или отстало от копии: берём настройки из неё. true — вернули */
+      heal: () => open().then(c => c.match('state.json')).then(r => (r ? r.text() : null)).then(s => {
+        pull(); const o = s && JSON.parse(s), lost = o && (raw === null || torn || (mem.n && o.n > mem.n)); if (!lost) { if (!o || o.n !== mem.n) copy(); return false; }
+        mem = o; raw = s; torn = false; try { localStorage.setItem(KEY, s); } catch (e) { /* без хранилища живём в памяти */ } spread(); return true;
+      }).catch(() => false)
     };
   })();
   const RAD = Math.PI / 180;
@@ -87,7 +121,7 @@
 
   /* ---------- состояние ---------- */
   const state = { tab: 'map', open: null, sort: store.get('sort', 'group'), q: '', king: null, sel: null, pt: null, det: null };   /* sel — выбранное место, pt — выбранная деталь { id, n }, det — чьи детали попросили показать */
-  const visited = store.get('visited', {}), notes = store.get('notes', {});
+  const visited = store.map('visited'), notes = store.map('notes');
   let depth = store.get('depth', 's');
   let pos = null;
 
@@ -145,7 +179,7 @@
   /* ---------- шапка: где я ---------- */
   function updateWhere() {
     const w = $('#where'), t = $('#where-t');
-    w.classList.toggle('live', !!pos && pos.src === 'gps');
+    w.classList.toggle('live', !!pos && pos.src === 'gps' && !pos.old);
     t.textContent = '';
     if (!pos) t.textContent = CAN_GPS ? 'Включить геопозицию' : 'Место не отмечено';
     else if (pos.src === 'manual') t.append('Отмечено: ', h('b', { text: byId[pos.id].name }));
@@ -163,24 +197,37 @@
     if (cur) openTemple(cur.id); else if (AG.map.onMap(pos)) { go('map'); AG.map.center(pos, 900); } else go('temples');
   });
 
-  let watchId = null, lastList = 0;
+  let watchId = null, lastList = 0, fixAt = 0, askAt = 0;   /* когда пришли последние координаты и когда их в последний раз ждали */
   function startGPS() {
     if (!CAN_GPS || watchId != null) return;
-    $('#where-t').textContent = 'Определяю место…';
+    if (!pos) $('#where-t').textContent = 'Определяю место…';
+    AG.compass.ask(); listen();
+  }
+  function listen() {
+    if (watchId != null) navigator.geolocation.clearWatch(watchId); askAt = Date.now();
     watchId = navigator.geolocation.watchPosition(p => {
-      store.set('gps', true);
+      fixAt = askAt = Date.now(); store.set('gps', true);
       setPos({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy || 0, src: 'gps' });
     }, err => {
-      /* отказ в доступе окончателен; при слабом сигнале продолжаем ждать координаты */
-      if (err.code === 1) { navigator.geolocation.clearWatch(watchId); watchId = null; store.set('gps', false); }
-      if (pos && pos.src === 'gps') pos = manualPos();
-      updateWhere(); AG.map.redraw();
-      if (!pos) $('#where-t').textContent = err.code === 1 ? 'Геопозиция запрещена' : 'Жду сигнал GPS…';
+      /* слабый сигнал: прежнее место остаётся на карте, ждём дальше */
+      if (err.code !== 1) { if (!pos) $('#where-t').textContent = 'Жду сигнал GPS…'; return; }
+      navigator.geolocation.clearWatch(watchId); watchId = null; if (pos && pos.src === 'gps') pos = manualPos();
+      updateWhere(); AG.map.redraw(); aimMap(); if (!pos) $('#where-t').textContent = 'Геопозиция запрещена';
+      /* Насовсем или только сейчас? Из-за временного отказа не забываем, что геопозиция была включена */
+      Promise.resolve(navigator.permissions ? navigator.permissions.query({ name: 'geolocation' }) : { state: 'denied' }).then(s => s.state === 'denied', () => true).then(no => { if (no) store.set('gps', false); });
     }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
   }
+  /* Раз в 10 секунд и при возврате на страницу. Приёмник замолчал — заводим его заново: после сна телефона браузер иногда перестаёт присылать координаты. Молчит две минуты — точка на карте сереет */
+  function tend(quiet) {
+    if (watchId == null || document.hidden) return; const now = Date.now();
+    if (now - askAt > quiet) listen();
+    if (pos && pos.src === 'gps' && !pos.old && now - fixAt > 120e3) { pos = Object.assign({}, pos, { old: true }); updateWhere(); AG.map.redraw(); }
+  }
+  /* луч взгляда нужен, пока на экране карта и на ней есть точка «я здесь» */
+  const aimMap = () => AG.compass.use('map', state.tab === 'map' && !!pos && pos.src === 'gps' && !!AG.map.onMap(pos));
   let onMove = null;                                /* открытая карточка обновляет расстояния до деталей */
   function setPos(p) {
-    pos = p; updateWhere(); AG.map.onPos(); AG.map.redraw(); AG.cam.onPos(); if (onMove) onMove();
+    pos = p; updateWhere(); aimMap(); AG.map.onPos(); AG.map.redraw(); AG.cam.onPos(); if (onMove) onMove();
     const now = Date.now();
     if (now - lastList > 5000) { lastList = now; if (state.tab === 'temples' && !state.open) renderList(); }
   }
@@ -204,9 +251,9 @@
     const d = new Date(store.get('tripStart', ''));
     return n < 0 ? 'Поездка начнётся ' + d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ', пока ' + r : n < DAYS.length ? 'Сегодня ' + r : 'Поездка закончилась, показан ' + r;
   }
-  let shownDay = null;
+  let shownDay = null; const dayId = () => (dayPick() === '' ? '' : dayRoute().id);
   function applyDay() {
-    const id = dayPick() === '' ? '' : dayRoute().id; shownDay = id;
+    const id = shownDay = dayId();
     AG.map.setRoute(id, !!id); paintDay(); if (state.tab === 'day' && !state.open) renderDay();
   }
   /* на вкладке «День» расписание есть всегда, поэтому «Без маршрута» относится только к карте */
@@ -234,9 +281,6 @@
   $('#day-btn').addEventListener('click', () => dayMenu($('#daymenu').hidden));
   $('#daymenu').addEventListener('click', e => { if (e.target.id === 'daymenu') dayMenu(false); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#daymenu').hidden) { dayMenu(false); $('#day-btn').focus(); } });
-  /* телефон проснулся на следующее утро со старой страницей: переходим на новый день */
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && shownDay !== null && dayPick() === 'auto' && dayRoute().id !== shownDay) applyDay(); });
-
   /* ---------- во весь экран ---------- */
   /* Прячет панели браузера: сам он их не уберёт, потому что страница не прокручивается. Кнопки нет там, где она не нужна
      (установлено на домашний экран) или не сработает (Safari на iPhone, встроенная страница без разрешения). */
@@ -259,11 +303,11 @@
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + tab));
     document.querySelectorAll('.tabs button').forEach(b => { if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     dayMenu(false); paintDay();
-    if (tab === 'map') AG.map.resize();
+    if (tab === 'map') AG.map.resize(); aimMap();
     if (tab === 'temples') renderList();
     if (tab === 'day') renderDay();
     if (tab === 'camera') AG.cam.enter();
-    setHash(tab);
+    setHash(tab); remember();
   }
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
   function route() {
@@ -490,7 +534,7 @@
   function openTemple(id, n) {
     const t = byId[id]; if (!t) return;
     stopVoice(); onMove = null;
-    state.open = id;
+    state.open = id; remember();
     const sh = $('#sheet'); sh.textContent = ''; sh.hidden = false; sh.scrollTop = 0; sh.classList.remove('deep');
     setHash(id);
 
@@ -505,7 +549,7 @@
 
     const visBtn = h('button', { class: 'btn sm', type: 'button' });
     const paintVis = () => { visBtn.textContent = visited[id] ? '✓ Был здесь' : 'Был здесь'; visBtn.classList.toggle('on', !!visited[id]); visBtn.setAttribute('aria-pressed', String(!!visited[id])); };
-    visBtn.addEventListener('click', () => { if (visited[id]) delete visited[id]; else visited[id] = Date.now(); store.set('visited', visited); paintVis(); AG.map.redraw(); });
+    visBtn.addEventListener('click', () => { store.put('visited', id, visited[id] ? null : Date.now()); paintVis(); AG.map.redraw(); });
     paintVis();
     const hereBtn = h('button', { class: 'btn sm', type: 'button' });
     const paintHere = () => { const on = pos && pos.src === 'manual' && pos.id === id; hereBtn.textContent = on ? '● Я здесь' : 'Я здесь'; hereBtn.classList.toggle('on', !!on); hereBtn.hidden = !!pos && pos.src === 'gps'; };
@@ -543,7 +587,7 @@
     const kids = T.filter(o => o.parent === id), chip = (o, text, cls) => h('button', { class: 'chip' + (cls || ''), type: 'button', onclick: () => openTemple(o.id) }, text);
     const note = h('textarea', { class: 'field', id: 'note', placeholder: 'Что запомнилось, что доснять, куда вернуться', 'aria-label': 'Заметки о храме' });
     note.value = notes[id] || '';
-    note.addEventListener('input', () => { if (note.value.trim()) notes[id] = note.value; else delete notes[id]; store.set('notes', notes); });
+    note.addEventListener('input', () => { store.put('notes', id, note.value.trim() ? note.value : null); });
 
     const askOut = h('p', { class: 'answer', hidden: true });
     const askIn = h('input', { class: 'field', id: 'ask-q', type: 'text', placeholder: 'Например: почему храм смотрит на запад?', 'aria-label': 'Вопрос о храме', autocomplete: 'off' });
@@ -592,7 +636,7 @@
   function refreshAsk() { const b = $('#ask-box'); if (b) b.hidden = !(AI.ready && AI.kind); }
   function closeSheet(silent) {
     if (!state.open) return;
-    stopVoice(); state.open = null; onMove = null;
+    stopVoice(); state.open = null; onMove = null; remember();
     const sh = $('#sheet'); sh.hidden = true; sh.textContent = '';
     if (!silent) {
       setHash(state.tab);
@@ -684,7 +728,7 @@
 
     const sel = h('select', { class: 'field', id: 'day-start', 'aria-label': 'Время выезда' }, START_OPTS.map(m => h('option', { value: m }, 'Выезд в ' + fmtTime(m))));
     sel.value = String(START_OPTS.includes(start) ? start : R.start);
-    sel.addEventListener('change', () => { starts[R.id] = +sel.value; store.set('starts', starts); renderDay(); });
+    sel.addEventListener('change', () => { store.put('starts', R.id, +sel.value); renderDay(); });
     root.append(h('div', { class: 'card' },
       h('h3', { text: R.tab + '. ' + R.name }),
       h('p', { class: 'small muted', text: R.sub + '.' }),
@@ -718,7 +762,7 @@
     root.append(h('div', { class: 'card' }, h('h3', { text: 'С собой' }),
       h('div', null, D.checklist.map(c => {
         const inp = h('input', { type: 'checkbox', id: 'chk-' + c.id, checked: !!chk[c.id] });
-        inp.addEventListener('change', () => { chk[c.id] = inp.checked; store.set('check', chk); });
+        inp.addEventListener('change', () => store.put('check', c.id, inp.checked));
         return h('label', { class: 'check', for: 'chk-' + c.id }, inp, h('span', { text: c.t }), h('small', { text: c.d }));
       })),
       h('div', { class: 'row-btns' }, h('button', { class: 'btn quiet', type: 'button', onclick: () => { store.set('check', {}); renderDay(); } }, 'Снять все галочки'))));
@@ -727,50 +771,105 @@
     const done = T.filter(x => visited[x.id]).length;
     const reset = h('button', { class: 'btn quiet', type: 'button' }, 'Сбросить отметки посещений');
     reset.addEventListener('click', () => {
-      if (reset.dataset.sure) { Object.keys(visited).forEach(k => delete visited[k]); store.set('visited', visited); AG.map.redraw(); renderDay(); }
+      if (reset.dataset.sure) { store.set('visited', {}); AG.map.redraw(); renderDay(); }
       else { reset.dataset.sure = '1'; reset.textContent = 'Точно сбросить ' + done + '? Нажми ещё раз'; }
     });
     about.append(h('p', { class: 'small', text: 'Отмечено мест: ' + done + ' из ' + T.length + '. Заметок: ' + Object.keys(notes).length + '. Отметки и заметки хранятся только в этом браузере.' }));
     if (done) about.append(h('div', { class: 'row-btns' }, reset));
     if (IN_CLAUDE) about.append(h('p', { class: 'small muted', text: 'Внутри Claude страница не получает геопозицию и не работает без сети. Место отмечается кнопкой «Я здесь» в карточке или снимком на вкладке «Камера».' }));
-    else about.append(h('p', { class: 'small muted', text: (CAN_GPS ? 'Геопозиция включается нажатием на строку в шапке. Страница сохраняется в кэше и открывается без сети. ' : 'Геопозиция работает только при открытии по HTTPS. ') + 'Снимки, заметки и геопозиция остаются в телефоне и никуда не отправляются.' }));
+    else about.append(h('p', { class: 'small muted', text: (CAN_GPS ? 'Геопозиция включается нажатием на строку в шапке. Луч у твоей точки на карте показывает, куда ты смотришь; если он врёт, опиши телефоном несколько восьмёрок, и компас настроится. ' : 'Геопозиция работает только при открытии по HTTPS. ') + 'Снимки, заметки и геопозиция остаются в телефоне и никуда не отправляются.' }));
     if (!IN_CLAUDE && !fullBtn.hidden) about.append(h('p', { class: 'small muted', text: 'Панели браузера убирает кнопка со стрелками на карте. Чтобы их не было совсем, добавь страницу на домашний экран из меню браузера.' }));
     about.append(h('p', { class: 'small muted', text: 'Карта построена по данным участников OpenStreetMap (лицензия ODbL). Метки «Что смотреть» расставлены по контурам и описаниям; пунктирный кружок значит, что место примерное. Тексты написал Claude по своим знаниям. По источникам сверена только часть практических сведений; что не проверено, сказано в конце каждой карточки.' }));
+    const kept = h('p', { class: 'small muted' }); if (!IN_CLAUDE && window.caches) { about.append(kept); savedSet().then(s => { kept.textContent = s; }).catch(() => {}); }
     const pics = AG.pics.about(); if (pics) about.append(pics);
     if (CLIPS) about.append(h('p', { class: 'small muted', text: 'Рассказы на 30 секунд и на 3 минуты начитаны синтезатором речи Silero (лицензия CC BY-NC-SA 4.0). «Подробно» читает голос телефона.' }));
+    const L = read(LOG, []); if (L.length) about.append(h('p', { class: 'small muted', text: 'Записано сбоев: ' + L.length + '. Они никуда не отправляются; если что-то не работает, скопируй их и покажи разработчику.' }), h('div', { class: 'row-btns' }, h('button', { class: 'btn quiet', type: 'button', onclick: async e => {
+      const b = e.currentTarget, text = L.map(x => new Date(x.t).toISOString().slice(0, 19) + ' ' + x.w + ': ' + x.m + (x.n ? ' ×' + x.n : '') + (x.v ? ' [' + x.v + ']' : '')).concat(navigator.userAgent).join('\n');
+      try { await navigator.clipboard.writeText(text); b.textContent = 'Скопировано'; } catch (er) { b.parentNode.after(h('textarea', { class: 'field', readonly: true, value: text, 'aria-label': 'Записанные сбои' })); b.hidden = true; }
+    } }, 'Скопировать'), h('button', { class: 'btn quiet', type: 'button', onclick: () => { write(LOG, []); renderDay(); } }, 'Очистить')));
     root.append(about);
   }
+  /* что лежит в телефоне для работы без сети: карточка набора из кэша (sw.js) */
+  async function savedSet() {
+    const list = []; for (const k of await caches.keys()) { const r = k.startsWith('angkor-set-') && await caches.match('__set', { cacheName: k }); if (r) list.push(await r.json()); }
+    const s = list.filter(x => !x.bad).sort((a, b) => b.n - a.n)[0]; if (!s) return 'Сайт ещё не сохранён для работы без сети. Это происходит само, когда есть связь.';
+    return 'Сайт сохранён в телефоне и открывается без сети' + (s.tag ? ', версия от ' + new Date(s.tag).toLocaleString('ru', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '') + '.' + (SET && SET !== s.v ? ' Открыта прежняя: новая появится, когда обновишь страницу.' : '');
+  }
+
+  /* ---------- где остановились ---------- */
+  /* Телефон выгружает страницу, когда ему не хватает памяти, и потом открывает её заново. Вкладка, карточка, вид карты и последнее место по GPS лежат в angkor.last и возвращаются:
+     первые три — полдня и не дольше того же дня поездки, место — десять минут. Всё это остаётся в браузере */
+  const LAST = 'angkor.last', FIX = 10 * 60e3; let memo = 0, noted = '';
+  function save() {
+    clearTimeout(memo); memo = 0; if (IN_CLAUDE || !AG.ready) return;
+    const o = { tab: state.tab, open: state.open, y: Math.round((state.open ? $('#sheet') : $('#v-' + state.tab)).scrollTop), day: shownDay, map: AG.map.saved() }, s = JSON.stringify(o); if (s === noted && !document.hidden) return; noted = s;
+    write(LAST, Object.assign(o, { t: Date.now(), fix: pos && pos.src === 'gps' ? { lat: pos.lat, lon: pos.lon, acc: pos.acc, t: fixAt } : null }));
+  }
+  function remember() { if (!memo) memo = setTimeout(save, 2000); }
+
+  /* в хранилище новое, из соседней вкладки или из копии: обновляем то, что на экране */
+  function reread() {
+    if (dayId() !== shownDay) applyDay(); AG.map.redraw(); if (!state.open && state.tab === 'temples') renderList(); if (!state.open && state.tab === 'day') renderDay();
+    const m = manualPos(); if (pos ? pos.src === 'manual' && (!m || m.lat !== pos.lat || m.lon !== pos.lon) : m) setPos(m); if (CAN_GPS && store.get('gps', false)) startGPS();
+  }
+  /* ушли со страницы — запоминаем место; вернулись — проверяем, всё ли живо: день мог смениться, а карту, геопозицию и связь телефон мог усыпить */
+  let checked = Date.now();
+  function wake() {
+    if (store.pull()) reread(); if (shownDay !== null && dayPick() === 'auto' && dayId() !== shownDay) applyDay();
+    AG.map.wake(); tend(15e3); news(30 * 60e3);
+  }
+  /* спросить sw.js, не вышла ли новая версия, если последний раз спрашивали давно */
+  function news(age) { const sw = !IN_CLAUDE && navigator.serviceWorker && navigator.serviceWorker.controller; if (sw && Date.now() - checked > age) { checked = Date.now(); sw.postMessage('check'); } }
+  function watchPage() {
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); store.flush(); } else wake(); });
+    window.addEventListener('pagehide', () => { save(); store.flush(); }); window.addEventListener('pageshow', e => { if (e.persisted) wake(); });
+    window.addEventListener('storage', e => { if (!e.key || e.key === 'angkor.v1') { if (store.pull()) reread(); } });
+    window.addEventListener('online', () => news(5 * 60e3)); setInterval(() => tend(45e3), 10e3);
+  }
+
+  /* новость поверх вкладок: что случилось и одна кнопка */
+  function toast(text, name, act) { const b = $('#toast-b'); $('#toast-t').textContent = text; b.textContent = name; const shut = $('#toast-x').onclick = () => { $('#toast').hidden = true; }; b.onclick = () => { shut(); act(); }; $('#toast').hidden = false; }
 
   /* ---------- общее пространство и запуск ---------- */
+  /* заглушка: файл не загрузился — без него не работает только он */
+  function blank(file, names) { const o = { init() { throw new Error(file + ' не загрузился'); } }; names.split(' ').forEach(n => { o[n] = () => null; }); return o; }
   const AG = window.AG = {
     D, T, byId, MAPD, GROUPS, KINDS, IN_CLAUDE, HAS_CLAUDE, CAN_GPS, state, store, visited, AI, $, h,
-    dist, bearing, fmtDist, fmtTime, fmtDur, hoursText, label, brief, paragraphs,
+    failed: [], log, toast, remember, SET, dist, bearing, fmtDist, fmtTime, fmtDur, hoursText, label, brief, paragraphs,
     pos: () => pos, nearest, xy, ptFrom, nearPts, lookAt, fmtNear, windName, lv, legend, pointEl, paintDst, currentTemple, farFromPark, markHere, go, openTemple, closeSheet, heading, ask, aiError, speak, stopVoice, refreshVoice, primeVoice, voicePack, Voice,
-    map: {}, cam: {}, pics: { row: () => null, about: () => null, frugal: () => true },
+    map: blank('mapview.js', 'center onMap onPos portrait redraw resize restore routeText saved setKing setRoute showDetails showOn showPt wake'), cam: blank('camera.js', 'enter heading leave onAI onPos prefetch preset'),
+    compass: blank('compass.js', 'ask heading lens on spread use'), pics: { row: () => null, about: () => null, frugal: () => true },
     boot() {
       const hot = window.claude && window.claude.hot;
       if (hot && hot.snapshot) hot.snapshot(() => ({ tab: state.tab, open: state.open }));
       if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
     }
   };
+  /* Запуск идёт по шагам: сорвался один — остальные работают, а что делать дальше, решает сторож в начале index.html */
+  function step(name, f) { try { f(); } catch (e) { if (!AG.failed.includes(name)) AG.failed.push(name); log('запуск, ' + name, e); } }
   function start(data) {
     data = data || {};
     if (store.get('apiKey', '')) store.set('apiKey', '');
-    AG.map.init(); applyDay(); renderTimeline(); AG.cam.init();
-    pos = manualPos(); updateWhere();
-    const name = (location.hash || '').slice(1);
-    const tab = TABS.includes(name) ? name : byId[name] ? 'temples' : TABS.includes(data.tab) ? data.tab : 'map';
-    go(tab);
-    const open = byId[name] ? name : data.open;
-    if (open && byId[open]) openTemple(open);
-    initAI(); initVoice();
-    if (CAN_GPS && store.get('gps', false)) startGPS();
-    if (!IN_CLAUDE && 'serviceWorker' in navigator && location.protocol === 'https:') {
+    if (IN_CLAUDE) document.head.append(h('link', { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Forum&family=Golos+Text:wght@400;500;600&display=swap' }));   /* папки fonts/ там может не быть */
+    step('карта', () => AG.map.init()); step('маршрут', applyDay); step('эпохи', renderTimeline); step('камера', () => AG.cam.init());
+    /* возвращаемся туда, где остановились; адрес главнее. Камеру без спроса включаем, только если её закрыли только что */
+    const last = (!IN_CLAUDE && read(LAST, null)) || {}, ago = Date.now() - last.t, back = ago < 12 * 3600e3 && last.day === shownDay && !(last.tab === 'camera' && ago > FIX) ? last : {}, name = (location.hash || '').slice(1), fix = last.fix;
+    pos = CAN_GPS && store.get('gps', false) && fix && Date.now() - fix.t < FIX ? { lat: fix.lat, lon: fix.lon, acc: fix.acc, src: 'gps', old: true } : manualPos(); fixAt = pos && pos.old ? fix.t : 0;
+    step('вид карты', () => AG.map.restore(back.map));
+    const open = byId[name] ? name : data.open || (name ? null : back.open), tab = [name, byId[name] && back.open !== name ? 'temples' : '', data.tab, back.tab].find(t => TABS.includes(t)) || 'map';
+    step('вкладка', () => { updateWhere(); go(tab); if (byId[open]) openTemple(open); });
+    if (back.y && back.tab === state.tab && (back.open || null) === state.open) (state.open ? $('#sheet') : $('#v-' + state.tab)).scrollTop = back.y;
+    step('голос', () => { initAI(); initVoice(); });
+    if (IN_CLAUDE) return;
+    AG.ready = true; watchPage(); if (CAN_GPS && store.get('gps', false)) startGPS(); store.heal().then(ok => { if (ok) reread(); });
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.addEventListener('message', e => { const v = e.data && e.data.set; if (v && SET && v !== SET) toast('Вышла новая версия путеводителя.', 'Обновить', () => { save(); location.reload(); }); });
+    if (location.protocol === 'https:' || window.ANGKOR_SW) {   /* ANGKOR_SW ставят проверки: там сайт открыт по http */
       document.head.append(h('link', { rel: 'manifest', href: 'manifest.webmanifest' }), h('link', { rel: 'apple-touch-icon', href: 'icon-180.png' }), h('link', { rel: 'icon', href: 'icon.svg', type: 'image/svg+xml' }),
         h('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' }), h('meta', { name: 'apple-mobile-web-app-title', content: 'Ангкор' }));
-      navigator.serviceWorker.register('sw.js').catch(() => {});
+      navigator.serviceWorker.register('sw.js').catch(e => log('офлайн-кэш', e));
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-      setTimeout(() => { AG.cam.prefetch().catch(() => {}).then(voicePack).catch(() => {}).then(() => { if (!AG.pics.frugal()) return AG.pics.pack(); }).catch(() => {}); }, 2500);
+      setTimeout(() => { Promise.resolve(AG.cam.prefetch()).catch(() => {}).then(voicePack).catch(() => {}).then(() => { if (!AG.pics.frugal()) return AG.pics.pack(); }).catch(() => {}); }, 2500);
     }
   }
 })();
