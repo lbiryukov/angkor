@@ -1,9 +1,20 @@
 rules_version = '2';
-// Посещённые места: у каждого вошедшего один свой документ, чужих он не видит. Копия того, что вставлено в консоли Firebase.
+// Правила для проверок (tools/test/cloud.js). Настоящие лежат в закрытом репозитории владельца: проект Firebase у него общий с другими страницами, оттуда правила и выкладываются.
+// Там вместо адресов example.com перечислены почты своих, остальное в этом блоке должно совпадать.
 service cloud.firestore {
   match /databases/{database}/documents {
+    function traveler() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.matches('.*@example[.]com');
+    }
+    // Посещённые места: angkor/<uid> = {visited: {<id места>: время}}. У каждого своего один документ, чужих он не видит.
     match /angkor/{uid} {
-      allow get, create, update: if request.auth != null && request.auth.uid == uid;
+      allow get: if traveler() && request.auth.uid == uid;
+      allow create, update: if traveler() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['visited'])
+        && request.resource.data.visited is map
+        && request.resource.data.visited.size() < 500;
     }
   }
 }
