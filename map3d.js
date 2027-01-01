@@ -450,12 +450,15 @@ o=vec4(mix(c,u_fog,smoothstep(u_fx.x,u_fx.y,v_w)),al);}`;
       use(G.instD, { u_m: S.m, u_t: [c.x, c.y] }); G.inst.forEach(T => { if (T.count) { gl.bindVertexArray(T.v); gl.drawElementsInstanced(gl.TRIANGLES, T.n, T.t, 0, T.count); } });
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.colorMask(true, true, true, true); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
+    /* собрать сцену, если её ещё нет. Сорвалось на середине — разбираем и в следующий раз собираем с начала: на половине сцены карта осталась бы пустой */
+    function forget() { G = null; claims.clear(); segGrid.clear(); segs.length = 0; }
+    function ready() { if (G) return; try { survey(); init(); } catch (e) { forget(); throw e; } }
     const wallUp = c => smooth(0.05, 0.09, c.z) * cl(2.6 / (8 * c.z), 1, 3), bldUp = c => smooth(0.22, 0.42, c.z);
 
     /* ---------- кадр ---------- */
     let C = null;
     function draw(v, W, H, q, o) {
-      if (lost) return false; if (!G) { survey(); init(); }
+      if (lost) return false; ready();
       const now = performance.now(), dt = Math.min(64, now - last); last = now; const w = Math.round(W * q), h = Math.round(H * q); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
       const p = o.dark ? DARK : LIGHT, c = C = camera(v, W, H); let busy = pump(frames++ ? 9 : 24); busy = layout(v, o, dt) || busy;
       const want = plant(c, crop.lb < 0); grow(c, want); const S = sunView(c); shadows(c, S);
@@ -504,7 +507,7 @@ o=vec4(mix(c,u_fog,smoothstep(u_fx.x,u_fx.y,v_w)),al);}`;
       return (shapes[id] = { x, y, r: Math.max(...r), rings: r.map((v, k) => [v, k / n * top]).filter(q => q[0] > 0) });
     }
     function portrait(id, out, o) {
-      if (lost || !M[id]) return false; if (!G) { survey(); init(); }
+      if (lost || !M[id]) return false; ready();
       const w = out.width, h = out.height, m = M[id], it = byId[id]; if (cv.width < w || cv.height < h) { cv.width = Math.max(cv.width, w); cv.height = Math.max(cv.height, h); }
       let core = it ? (build(it, 'core'), it.core) : G.extra[id] || (G.extra[id] = mesh(AG.models.build(id, 'core')));
       const e = shape(id), R = e.r, p = o.dark ? DARK : LIGHT, a = (m.rot || 0) * RAD, ox = e.x * Math.cos(a) - e.y * Math.sin(a), oy = e.x * Math.sin(a) + e.y * Math.cos(a), pad = o.pad == null ? 0.07 : o.pad; let z0 = Math.min(w, h) / (2.4 * R), sx = 0, sy = 0, c;
@@ -525,9 +528,11 @@ o=vec4(mix(c,u_fog,smoothstep(u_fx.x,u_fx.y,v_w)),al);}`;
       const x = out.getContext('2d'); x.clearRect(0, 0, w, h); x.drawImage(cv, 0, cv.height - h, w, h, 0, 0, w, h); return true;
     }
 
-    const api = { items, byId, draw, portrait, lift, heights, level, get lost() { return lost; }, get cam() { return C; }, onRestore: null, light() { if (SH === 1024) return; SH = 1024; STEP = 20; crop.lb = -1; if (G) shadowMap(); }, stats: () => ({ trees: G ? G.inst.map(t => t.count) : [], shown: items.filter(i => i.on).map(i => i.id), ready: !!(G && G.ready), lb: crop.lb }) };
-    cv.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; });
-    cv.addEventListener('webglcontextrestored', () => { lost = false; G = null; claims.clear(); segGrid.clear(); segs.length = 0; if (api.onRestore) api.onRestore(); });
+    /* высота земли в точке (x, y) на последнем кадре: холмы издали выше настоящих */
+    const floor = (x, y) => { const n = hillOf(x, y); return n < 0 ? 0 : hillAt(HILLS[n], x, y) * hs[n]; };
+    const api = { items, byId, draw, portrait, lift, heights, level, floor, get lost() { return lost; }, get cam() { return C; }, onLost: null, onRestore: null, light() { if (SH === 1024) return; SH = 1024; STEP = 20; crop.lb = -1; if (G) shadowMap(); }, stats: () => ({ trees: G ? G.inst.map(t => t.count) : [], shown: items.filter(i => i.on).map(i => i.id), ready: !!(G && G.ready), lb: crop.lb }) };
+    cv.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; if (api.onLost) api.onLost(); });
+    cv.addEventListener('webglcontextrestored', () => { lost = false; forget(); if (api.onRestore) api.onRestore(); });
     return api;
   }
 

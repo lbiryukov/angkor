@@ -5,33 +5,13 @@
   const AG = window.AG, { T, byId, h, $, label, windName } = AG;
   const video = $('#cam-video'), still = $('#cam-still'), top = $('#cam-top'), msg = $('#cam-msg'), bar = $('#cam-bar'), res = $('#cam-result');
   const LIVE = !AG.IN_CLAUDE && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
-  let stream = null, starting = false, presetId = null, heading = null, compass = false, shot = null, tick = 0, liveFailed = false;
-
-  /* ---------- компас: куда смотрит задняя камера ---------- */
-  function onOri(e) {
-    let hd = null;
-    if (typeof e.webkitCompassHeading === 'number' && !isNaN(e.webkitCompassHeading)) hd = e.webkitCompassHeading;
-    else if (e.absolute && e.alpha != null && e.beta != null && e.gamma != null) {
-      const r = Math.PI / 180, a = e.alpha * r, b = e.beta * r, g = e.gamma * r;
-      /* вектор «из задней стенки телефона» в осях восток–север (формула из спецификации DeviceOrientation) */
-      const vx = -Math.cos(a) * Math.sin(g) - Math.sin(a) * Math.sin(b) * Math.cos(g);
-      const vy = -Math.sin(a) * Math.sin(g) + Math.cos(a) * Math.sin(b) * Math.cos(g);
-      if (Math.abs(vx) + Math.abs(vy) > 0.15) hd = (Math.atan2(vx, vy) / r + 360) % 360;   /* телефон лежит плашмя — направления нет */
-    }
-    if (hd != null) heading = hd;
-  }
-  function startCompass() {
-    if (compass || AG.IN_CLAUDE || !window.DeviceOrientationEvent) return;
-    const add = () => { compass = true; window.addEventListener('deviceorientationabsolute', onOri); window.addEventListener('deviceorientation', onOri); };
-    if (typeof DeviceOrientationEvent.requestPermission === 'function') DeviceOrientationEvent.requestPermission().then(s => { if (s === 'granted') add(); }).catch(() => {});
-    else add();
-  }
-  function stopCompass() { if (!compass) return; compass = false; window.removeEventListener('deviceorientationabsolute', onOri); window.removeEventListener('deviceorientation', onOri); }
+  let stream = null, starting = false, presetId = null, shot = null, tick = 0, liveFailed = false;
+  const facing = () => AG.compass.lens();          /* куда смотрит задняя камера: азимут или null */
 
   /* ---------- распознавание в телефоне ---------- */
   const Recog = { state: 'idle', session: null, head: null, err: null };
   let headFile = null;
-  const headJson = () => headFile || (headFile = fetch('model/head.json').then(r => { if (!r.ok) throw new Error('модель ещё не выложена'); return r.json(); }).catch(e => { headFile = null; throw e; }));
+  const headJson = () => headFile || (headFile = fetch('model/head.json' + (AG.SET ? '?v=' + AG.SET : '')).then(r => { if (!r.ok) throw new Error('модель ещё не выложена'); return r.json(); }).catch(e => { headFile = null; throw e; }));
   function loadScript(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('нет файла ' + src)); document.head.append(s); }); }
   function recogReady() {
     if (AG.IN_CLAUDE) return Promise.reject(new Error('в Claude кадр смотрит Claude'));
@@ -236,14 +216,14 @@
     if (!AG.IN_CLAUDE && Recog.state === 'loading') top.append(h('span', { class: 'cam-chip', text: 'Загружаю модель распознавания…' }));
     else if (!AG.IN_CLAUDE && Recog.state === 'none') top.append(h('span', { class: 'cam-chip', text: 'Модель не загружена: один раз нужна сеть' }));
     const by = p && p.src === 'gps' && !AG.farFromPark() ? AG.nearPts(p, 30)[0] : null; const far = by && AG.fmtNear(by.d, p.acc); if (by) top.append(h('span', { class: 'cam-chip' }, 'Рядом: ', h('b', { text: by.pt.t }), far === 'рядом' ? '' : ' · ' + far));
-    if (heading != null) top.append(h('span', { class: 'cam-chip', text: 'Смотришь на ' + windName(heading) }));
+    const hd = facing(); if (hd != null) top.append(h('span', { class: 'cam-chip', text: 'Смотришь на ' + windName(hd) }));
     const ahead = lookingAt()[0];
     if (ahead) top.append(h('span', { class: 'cam-chip' }, 'Впереди: ', h('b', { text: label(ahead.t) }), ' · ' + AG.fmtDist(ahead.d)));
   }
   /* Что лежит в направлении камеры: в секторе ±25° и ближе 3 км, кроме места, внутри которого стоишь. */
   function lookingAt() {
-    const p = AG.pos(); if (!p || p.src !== 'gps' || heading == null) return [];
-    return T.map(t => ({ t, d: AG.dist(p, t), a: Math.abs(((AG.bearing(p, t) - heading + 540) % 360) - 180) }))
+    const p = AG.pos(), hd = facing(); if (!p || p.src !== 'gps' || hd == null) return [];
+    return T.map(t => ({ t, d: AG.dist(p, t), a: Math.abs(((AG.bearing(p, t) - hd + 540) % 360) - 180) }))
       .filter(o => o.d < 3000 && o.d > Math.min(o.t.r, 150) * 0.6 && o.a <= 25).sort((x, y) => x.d - y.d).slice(0, 4);
   }
 
@@ -276,7 +256,7 @@
     /* место на момент кадра; для снимка из галереи оно неизвестно */
     const here = fromGallery ? null : (AG.currentTemple() || (presetId && byId[presetId]) || null);
     const nearest = !fromGallery && p && p.src === 'gps' && !AG.farFromPark() ? AG.nearest()[0] : null;
-    shot = { canvas, fromGallery, here, nearest, pos: p, gps: !fromGallery && p && p.src === 'gps', ahead: fromGallery ? [] : lookingAt(), hd: fromGallery ? null : heading };
+    shot = { canvas, fromGallery, here, nearest, pos: p, gps: !fromGallery && p && p.src === 'gps', ahead: fromGallery ? [] : lookingAt(), hd: fromGallery ? null : facing() };
     still.src = canvas.toDataURL('image/jpeg', 0.8); still.hidden = false; video.hidden = true; msg.hidden = true;
     stopStream(); bar.hidden = true; top.hidden = true;
     render(null, 'wait');
@@ -391,13 +371,13 @@
   /* ---------- жизненный цикл ---------- */
   function init() { paintBar(); paintTop(); }
   function enter() {
-    startCompass();
+    AG.compass.use('cam', true);
     if (!shot) { paintBar(); paintTop(); startStream(); if (!AG.IN_CLAUDE) { recogReady().catch(() => {}); reliefReady().catch(() => {}); } }
     clearInterval(tick); tick = setInterval(() => { if (!shot) paintTop(); }, 700);
   }
-  function leave() { clearInterval(tick); stopStream(); stopCompass(); AG.stopVoice(); }
+  function leave() { clearInterval(tick); stopStream(); AG.compass.use('cam', false); AG.stopVoice(); }
   Object.assign(AG.cam, {
     init, enter, leave, onPos: () => { if (AG.state.tab === 'camera' && !shot) paintTop(); }, onAI: () => {},
-    preset: id => { presetId = id; if (shot) again(); }, heading: () => heading, classify, look, reliefs, guess, sure, recogReady, reliefReady, prefetch
+    preset: id => { presetId = id; if (shot) again(); }, heading: facing, classify, look, reliefs, guess, sure, recogReady, reliefReady, prefetch
   });
 })();

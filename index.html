@@ -5,10 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Путеводитель по Ангкору</title>
 <meta name="claude:search" content="Карманный путеводитель по храмам Ангкора в Камбодже на русском языке. В нём трёхмерная карта парка с моделями храмов и маршрутами дня по данным OpenStreetMap, карточки 70 мест с тремя уровнями подробности, лента королей и стилей, расчёт времени на день и сверка храма по фотографии. Выглядит как мобильное приложение с нижними вкладками и объёмной картой, которую можно поворачивать и наклонять. Angkor travel guide, гид по Ангкор-Вату, Сием-Рип.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Forum&family=Golos+Text:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
+/* Шрифты свои, из fonts/: страница не ждёт чужой сервер и без сети выглядит так же. Поменялся файл — дай ему новое имя: сохранённые шрифты заново не скачиваются */
+@font-face{font-family:"Forum";font-display:swap;src:url(fonts/forum-v19-cyrillic.woff2) format("woff2");unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:"Forum";font-display:swap;src:url(fonts/forum-v19-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Golos Text";font-weight:400 600;font-display:swap;src:url(fonts/golos-v7-cyrillic.woff2) format("woff2");unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:"Golos Text";font-weight:400 600;font-display:swap;src:url(fonts/golos-v7-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Golos Text";font-weight:400 600;font-display:swap;src:url(fonts/golos-v7-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
 :root{
   /* Полевой атлас: серо-зелёный камень в лишайнике, шафран монашеских одежд, вода рвов.
      Имена храмов набраны как надписи на камне, карта собрана как макет: поля, рвы, лес и каменные модели. Вкладки внизу, под большой палец. */
@@ -101,6 +104,11 @@ label.lbl{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
 #gl,#map{position:absolute;inset:0;width:100%;height:100%;display:block}
 #map{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;outline:none}
 #map.kb:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+.me{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden;--c:var(--water)} .me.old{--c:var(--muted)}
+.me .acc{fill:var(--c);fill-opacity:.16;stroke:var(--c);stroke-opacity:.8;vector-effect:non-scaling-stroke}
+.me .beam{fill:url(#me-g)} .me stop{stop-color:var(--c)}
+.me .nose{fill:var(--c);stroke:#fff;stroke-width:2;stroke-linejoin:round} .me:not(.aimed) :is(.beam,.nose){display:none}
+.me .dot{fill:var(--c);stroke:#fff;stroke-width:2.5}
 .kingchip{position:absolute;right:12px;top:10px;max-width:calc(100% - 24px);background:var(--accent);color:var(--accent-ink);border:0;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:500;min-height:32px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ptchip{position:absolute;left:12px;top:10px;max-width:calc(100% - 72px);background:var(--surface);color:var(--ink);border:1.5px solid var(--accent);border-radius:999px;padding:5px 13px;font-size:13px;min-height:32px;display:flex;align-items:center;white-space:pre;overflow:hidden;box-shadow:0 1px 5px rgba(0,0,0,.12)}
 .ptchip b{font-weight:500;overflow:hidden;text-overflow:ellipsis}
@@ -159,6 +167,15 @@ label.lbl{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
 /* телефон боком: снимки справа от текста, чтобы карточка не росла вверх */
 @media (max-height:480px) and (min-width:560px){.mapcard.pic{max-width:min(640px,100% - 140px)} .mapcard.pic p{grid-area:3/1} .mapcard.pic .fx{grid-area:4/1} .mapcard.pic .btn{grid-area:4/2}
  .mapcard.pic .ph{grid-area:3/2;height:60px;width:calc(var(--sum)*60px + 10px);max-width:250px;margin:6px 4px 0 0}}
+
+/* Новость поверх любой вкладки: вышла новая версия, что-то не загрузилось */
+.toast{position:absolute;left:10px;right:10px;top:10px;z-index:8;max-width:440px;margin:0 auto;display:flex;align-items:center;gap:4px;background:var(--ink);color:var(--bg);border-radius:12px;padding:5px 5px 5px 15px;font-size:14px;line-height:1.3;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+.toast span{flex:1;min-width:0}
+.toast button{border:0;background:none;color:inherit;border-radius:8px;min-height:38px;padding:0 12px;font-weight:600;white-space:nowrap}
+.toast .x{min-width:38px;padding:0 0 2px;font-size:21px;font-weight:400;opacity:.75}
+/* Запуск не удался: об этом говорит сторож в начале страницы, без помощи остальных файлов */
+.trouble{position:absolute;inset:0;z-index:9;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center}
+.trouble p{max-width:34ch}
 
 /* Список храмов */
 .group-h{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--ink);padding-bottom:5px;margin-top:6px}
@@ -350,6 +367,50 @@ label.lbl{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:15px;margin:0}
 .kv dt{color:var(--muted)} .kv dd{margin:0;font-variant-numeric:tabular-nums}
 </style>
+<script>
+/* Сторож запуска. Скрипт не загрузился или запуск сорвался — открываем страницу ещё раз; опять то же — просим sw.js вернуть прежний набор файлов; не помогло и это — говорим словами.
+   Написан отдельно от остальных файлов и без новшеств языка, чтобы работать, когда не работают они. */
+(function () {
+  'use strict';
+  var KEY = 'angkor.retry', lost = [], tries = 0, alone = !window.claude, slow = 0, $ = function (id) { return document.getElementById(id); };
+  try { alone = alone && window.self === window.top; tries = +sessionStorage.getItem(KEY) || 0; } catch (e) { alone = false; /* считать попытки негде */ }
+  function worker() { return navigator.serviceWorker && navigator.serviceWorker.controller; }
+  function reload() { location.reload(); }
+  function say(text, busy) { $('trouble-t').textContent = text; $('trouble-b').onclick = afresh; $('trouble-b').disabled = !!busy; $('trouble').hidden = false; }
+  window.addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT') lost.push(e.target.getAttribute('src')); }, true);
+  /* открыть страницу ещё раз самим; false — уже пробовали, это не помогает */
+  function again() {
+    var all = [].map.call(document.querySelectorAll('script[src]'), function (s) { return s.getAttribute('src'); }), set = (/[?&]v=(\w+)/.exec(all[0]) || [])[1], late;
+    if (!alone || tries > 1 || (!set && navigator.onLine === false)) return false;
+    try { sessionStorage.setItem(KEY, tries + 1); } catch (e) { return false; }
+    if (set && tries && worker()) worker().postMessage({ bad: set });
+    late = setTimeout(reload, 9000);
+    /* без сохранённого набора берём файлы мимо кэша браузера: из него вернулось бы то же самое */
+    Promise.all(set ? [] : (lost.length ? lost : all).map(function (f) { return fetch(f, { cache: 'reload' }).catch(function () {}); })).then(function () { clearTimeout(late); setTimeout(reload, 400 + 1200 * tries); });
+    return true;
+  }
+  /* кнопка «Повторить»: sw.js скачивает сайт заново, а пока не скачал, прежний набор остаётся */
+  function afresh() {
+    try { sessionStorage.removeItem(KEY); } catch (e) { /* и так пусто */ }
+    if (!worker()) return reload();
+    say('Скачиваю заново…', true); worker().postMessage('again'); setTimeout(reload, 30000);
+  }
+  /* sw.js скачал набор заново: если страница так и не заработала, открываем её ещё раз */
+  if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.again && !$('trouble').hidden) reload(); });
+  slow = setTimeout(function () { if (document.readyState === 'loading' && $('trouble')) say('Связь медленная, путеводитель ещё загружается.'); }, 15000);
+  window.ANGKOR_RUN = function () {
+    var AG = window.AG, why = false;
+    clearTimeout(slow); $('trouble').hidden = true;
+    if (lost.length && again()) return;
+    try { AG.boot(); } catch (e) { why = true; }
+    var failed = AG && AG.failed || [];
+    if (!why && !failed.length) { if (!lost.length) try { sessionStorage.removeItem(KEY); } catch (e) { /* и так пусто */ } return; }
+    if (again()) return;
+    if (!why) AG.toast('Запустилось не всё: ' + failed.join(', ') + '.', 'Повторить', afresh);
+    else say('Путеводитель не запустился' + (lost.length ? ', не загрузилось: ' + lost.join(', ').replace(/\?v=\w+/g, '') : '') + '. Проверь связь и нажми «Повторить».');
+  };
+})();
+</script>
 </head>
 <body>
 <claude-header class="top">
@@ -362,6 +423,7 @@ label.lbl{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
   <section class="view on" id="v-map" aria-label="Карта">
     <canvas id="gl" aria-hidden="true"></canvas>
     <canvas id="map" role="application" tabindex="0" aria-label="Карта археологического парка Ангкор. Стрелки двигают карту, со Shift поворачивают и наклоняют, плюс и минус меняют масштаб. Все места есть списком на вкладке «Храмы»."></canvas>
+    <svg class="me" id="me" aria-hidden="true" hidden><defs><radialGradient id="me-g" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="76"><stop offset=".1" stop-opacity=".8"/><stop offset="1" stop-opacity="0"/></radialGradient></defs><g class="land"><circle class="acc"/><path class="beam"/></g><path class="nose" d="M0-19 6.8-4.6-6.8-4.6Z"/><circle class="dot" r="7"/></svg>
     <button class="full-btn" id="full-btn" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="out" d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/><path class="in" d="M19 10h-5V5M14 10l7-7M5 14h5v5M10 14l-7 7"/></svg></button>
     <button class="kingchip" id="kingchip" type="button" hidden></button>
     <button class="ptchip" id="ptchip" type="button" hidden></button>
@@ -393,6 +455,8 @@ label.lbl{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
 
   <section class="sheet" id="sheet" hidden aria-label="Карточка храма"></section>
   <div class="daymenu" id="daymenu" hidden></div>
+  <div class="toast" id="toast" role="status" hidden><span id="toast-t"></span><button id="toast-b" type="button"></button><button class="x" id="toast-x" type="button" aria-label="Закрыть">×</button></div>
+  <div class="trouble" id="trouble" role="alert" hidden><p id="trouble-t"></p><button class="btn primary" id="trouble-b" type="button">Повторить</button></div>
 </main>
 <dialog class="viewer" id="viewer" aria-label="Просмотр фотографий"></dialog>
 
@@ -409,12 +473,13 @@ label.lbl{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
 <script src="audio.js"></script>
 <script src="photos.js"></script>
 <script src="app.js"></script>
+<script src="compass.js"></script>
 <script src="models.js"></script>
 <script src="map3d.js"></script>
 <script src="mapview.js"></script>
 <script src="relief.js"></script>
 <script src="camera.js"></script>
 <script src="photoview.js"></script>
-<script>window.AG.boot();</script>
+<script>window.ANGKOR_RUN();</script>
 </body>
 </html>
