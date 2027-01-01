@@ -1,4 +1,4 @@
-// Отметки, заметки и место, где остановились: node state.js [отметки|место|связь]; без слова — всё подряд. Сценарии независимы, их можно запускать одновременно.
+// Отметки, звёздочки, заметки и место, где остановились: node state.js [отметки|звёздочки|место|связь]; без слова — всё подряд. Сценарии независимы, их можно запускать одновременно.
 // Каждое «открытие» — новая вкладка того же браузера: так же выглядит возврат, когда телефон выгрузил страницу.
 const { BASE, open, sleep } = require('./common');
 (async () => {
@@ -22,6 +22,23 @@ const { BASE, open, sleep } = require('./common');
     /* хранилище браузера потеряно или испорчено: есть копия в кэше */
     await sleep(600); await p.close(); const z = await ctx.newPage(); await z.goto(BASE + '/icon.svg'); await z.evaluate(() => localStorage.setItem('angkor.v1', '{"n":1')); await z.close(); p = await visit(); await sleep(500); w = await p.evaluate(() => [Object.keys(AG.visited).sort().join(), AG.store.get('notes').bayon, AG.failed.join()]); say('хранилище испорчено: отметки вернулись из копии', w[0] === 'pre-rup,ta-prohm' && !!w[1] && !w[2], w); await p.close();
     p = await visit('', 'Object.defineProperty(window,"localStorage",{get(){throw new Error("закрыто")}})'); w = await p.evaluate(() => [AG.ready, AG.map.debug().shown.length > 2, AG.failed.join()]); say('хранилище запрещено: сайт работает', w[0] && w[1] && !w[2], w); await p.close();
+  });
+
+  await scene('звёздочки', async () => {
+    let p = await visit('#temples'), q; const tap = async (q, sel, i) => { await (await q.$$(sel))[i || 0].tap(); await sleep(150); };
+    const see = q => q.evaluate(() => { const f = document.querySelector('#wish-only'), on = s => [...document.querySelectorAll(s + ' .star.on')].map(e => e.dataset.id).sort().join(); return { память: Object.keys((JSON.parse(localStorage.getItem('angkor.v1')) || {}).wish || {}).sort().join(), список: on('#temples-root'), описание: on('#sheet'), карта: on('#mapcard'), открыто: AG.state.open, строк: document.querySelectorAll('.trow').length, кнопка: f && !f.hidden ? f.textContent : null, нажата: !!f && f.getAttribute('aria-pressed') === 'true' }; });
+    const star = id => '.trow .star[data-id="' + id + '"]', all = await p.evaluate(() => AG.T.length);
+    q = await see(p); say('звёздочек нет — нет и кнопки «только отмеченные»', q.кнопка === null && q.строк === all && !q.список, q);
+    await tap(p, star('ta-keo')); await tap(p, star('ta-prohm')); q = await see(p); say('касание в списке ставит звёздочку и не открывает карточку', q.память === 'ta-keo,ta-prohm' && q.список === q.память && q.открыто === null && q.кнопка === '2', q);
+    await tap(p, '.trow .open', 0); q = await see(p); const first = q.открыто; await tap(p, '#sheet .star'); q = await see(p); say('звёздочка в описании', first === 'angkor-wat' && q.описание === 'angkor-wat' && q.память === 'angkor-wat,ta-keo,ta-prohm', q);
+    await p.evaluate(() => [...document.querySelectorAll('#sheet button')].find(e => e.textContent === 'Был здесь').click()); q = await see(p); say('«Был здесь» звёздочку не снимает', /angkor-wat/.test(q.память), q.память);
+    await p.evaluate(() => AG.closeSheet()); await sleep(150); q = await see(p); say('вернулись в список — она там же', q.список === q.память && q.кнопка === '3', q);
+    await tap(p, '#wish-only'); q = await see(p); say('только отмеченные', q.строк === 3 && q.нажата, q);
+    await p.type('#find', 'кео'); q = await see(p); const empty = await p.evaluate(() => { const f = document.querySelector('#find'); f.value = 'неак пеан'; f.dispatchEvent(new Event('input')); const s = document.querySelector('.rows').textContent; f.value = ''; f.dispatchEvent(new Event('input')); return s; }); say('поиск ищет среди них', q.строк === 1 && /звёздочкой/.test(empty), [q.строк, empty]);
+    await tap(p, star('ta-prohm')); q = await see(p); say('снятая в таком списке остаётся строкой, чтобы вернуть', q.строк === 3 && q.память === 'angkor-wat,ta-keo' && q.кнопка === '2', q);
+    await sleep(2300); await p.close(); p = await visit(); q = await see(p); say('после закрытия страницы — те же звёздочки и тот же список', q.строк === 2 && q.нажата && q.список === 'angkor-wat,ta-keo', q);
+    await p.evaluate(() => AG.map.showOn('ta-keo')); await sleep(900); q = await see(p); await tap(p, '#mapcard .star'); const w = await see(p); say('звёздочка в карточке на карте', q.карта === 'ta-keo' && !w.карта && w.память === 'angkor-wat' && w.открыто === null, w);
+    const p2 = await visit('#angkor-wat'); await tap(p2, '#sheet .star'); await p.bringToFront(); await p.evaluate(() => AG.go('temples')); await sleep(200); q = await see(p); say('последнюю сняли в соседней вкладке — здесь снова весь список', !q.память && q.строк === all && q.кнопка === null && !q.нажата, q); await p2.close(); await p.close();
   });
 
   await scene('место', async () => {
