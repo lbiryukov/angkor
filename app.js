@@ -144,10 +144,15 @@
     T.forEach(t => { if (dist(pos, t) <= t.r && (!best || t.r < best.r)) best = t; });
     return best;
   }
-  /* «Скрыть посещённые»: одна кнопка на список, карту и расписание. gone — что сейчас не показываем. Место, в котором ты стоишь, не прячем, даже если оно уже отмечено: там ещё нужны метки и карточка */
-  const hiding = () => store.get('hideSeen', false) === true;
-  function gone() { const s = new Set(hiding() ? Object.keys(visited) : []), here = s.size && currentTemple(); if (here) s.delete(here.id); return s; }
+  /* «Скрыть посещённые»: одна кнопка на список, карту и расписание. «На карте только избранное» — места со звёздочкой, и только на карте; звёздочек нет — видно всё.
+     gone — что сейчас не показываем, map — на карте. Место, в котором ты стоишь, не прячем: там ещё нужны метки и карточка */
+  const hiding = () => store.get('hideSeen', false) === true, picky = () => store.get('onlyWish', false) === true && wished() > 0;
+  function gone(map) {
+    const s = new Set(hiding() ? Object.keys(visited) : []); if (map && picky()) T.forEach(t => { if (!wish[t.id]) s.add(t.id); });
+    const here = s.size && currentTemple(); if (here) s.delete(here.id); return s;
+  }
   function setHide(on) { store.set('hideSeen', on); AG.map.redraw(); if (!state.open && state.tab === 'temples') renderList(); if (!state.open && state.tab === 'day') renderDay(); }
+  function setPicky(on) { store.set('onlyWish', on); paintDay(); AG.map.redraw(); if (on) { const off = gone(true); AG.map.seek(T.filter(t => wish[t.id] && !off.has(t.id)).map(t => t.id)); } }
   /* я не в поездке: до ближайшего места путеводителя больше 40 км. От Ангкор-Вата мерить нельзя: до Кох Кера от него 83 км */
   let farPos = null, farIs = false;
   function farFromPark() { if (pos !== farPos) { farPos = pos; farIs = !!pos && !T.some(t => dist(pos, t) < 40000); } return farIs; }
@@ -264,9 +269,10 @@
   }
   /* на вкладке «День» расписание есть всегда, поэтому «Без маршрута» относится только к карте */
   function paintDay() {
-    const b = $('#day-btn'), none = dayPick() === '' && state.tab !== 'day';
+    const b = $('#day-btn'), none = dayPick() === '' && state.tab !== 'day', only = picky() && state.tab === 'map';
     b.hidden = state.tab !== 'map' && state.tab !== 'day'; b.textContent = none ? 'Маршрут' : dayRoute().tab;
-    b.setAttribute('aria-label', 'День поездки: ' + (none ? 'без маршрута' : dayRoute().tab + (dayPick() === 'auto' ? ', текущий' : '')));
+    if (only) b.insertAdjacentHTML('afterbegin', STAR);   /* звёздочка у меню: на карте не всё, и вернуть остальное можно здесь */
+    b.setAttribute('aria-label', 'День поездки: ' + (none ? 'без маршрута' : dayRoute().tab + (dayPick() === 'auto' ? ', текущий' : '')) + (only ? '. На карте только избранное' : ''));
   }
   function chooseDay(p) { store.set('dayPick', p); closeSheet(); applyDay(); }
   function dayMenu(on) {
@@ -282,8 +288,9 @@
       DAYS.map(r => opt(r.id, r.tab + '. ' + r.name, h('span', { text: AG.map.routeText(r.id) }))),
       state.tab === 'map' ? opt('', 'Без маршрута') : null, h('hr'),
       h('label', { class: 'dayfrom' }, 'Первый день', from),
-      h('label', { class: 'dayfrom' }, 'Скрыть посещённые', h('input', { type: 'checkbox', id: 'hide-seen', checked: hiding(), onchange: e => setHide(e.target.checked) }))));
-    $('.dayopt[aria-pressed="true"]', m).focus();
+      h('label', { class: 'dayfrom' }, 'Скрыть посещённые', h('input', { type: 'checkbox', id: 'hide-seen', checked: hiding(), onchange: e => setHide(e.target.checked) })),
+      h('label', { class: 'dayfrom' }, h('span', null, h('span', { text: 'На карте только избранное' }), wished() ? null : h('small', { text: 'звёздочек пока нет, их ставят в списке и в карточках' })), h('input', { type: 'checkbox', id: 'only-wish', checked: picky(), disabled: !wished(), onchange: e => setPicky(e.target.checked) }))));
+    $('#only-wish').previousSibling.firstChild.insertAdjacentHTML('afterend', STAR); $('.dayopt[aria-pressed="true"]', m).focus();
   }
   $('#day-btn').addEventListener('click', () => dayMenu($('#daymenu').hidden));
   $('#daymenu').addEventListener('click', e => { if (e.target.id === 'daymenu') dayMenu(false); });
@@ -329,7 +336,7 @@
   const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4l2.65 5.45 5.95.83-4.33 4.17 1.05 5.95L12 16.95 6.68 19.8l1.05-5.95L3.4 9.68l5.95-.83z"/></svg>';
   const wished = () => T.filter(t => wish[t.id]).length;
   function star(id, cls) {
-    const b = h('button', { class: 'star' + (cls ? ' ' + cls : ''), type: 'button', 'data-id': id, 'aria-label': 'Хочу посмотреть: ' + label(byId[id]), onclick: e => { e.stopPropagation(); store.put('wish', id, wish[id] ? null : Date.now()); paintStars(); } });
+    const b = h('button', { class: 'star' + (cls ? ' ' + cls : ''), type: 'button', 'data-id': id, 'aria-label': 'Хочу посмотреть: ' + label(byId[id]), onclick: e => { e.stopPropagation(); store.put('wish', id, wish[id] ? null : Date.now()); if (!wished()) store.set('onlyWish', false); paintStars(); paintDay(); AG.map.redraw(); } });
     b.innerHTML = STAR; paintStar(b); return b;
   }
   function paintStar(b) { const on = !!wish[b.dataset.id]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
@@ -841,7 +848,7 @@
 
   /* в хранилище новое, из соседней вкладки, из копии или из базы: обновляем то, что на экране */
   function reread() {
-    if (dayId() !== shownDay) applyDay(); AG.map.redraw(); if (onMark) onMark(); paintStars(); if (!state.open && state.tab === 'temples') renderList(); if (!state.open && state.tab === 'day') renderDay();
+    if (dayId() !== shownDay) applyDay(); AG.map.redraw(); if (onMark) onMark(); paintStars(); paintDay(); if (!state.open && state.tab === 'temples') renderList(); if (!state.open && state.tab === 'day') renderDay();
     const m = manualPos(); if (pos ? pos.src === 'manual' && (!m || m.lat !== pos.lat || m.lon !== pos.lon) : m) setPos(m); if (CAN_GPS && store.get('gps', false)) startGPS();
   }
   /* ушли со страницы — запоминаем место; вернулись — проверяем, всё ли живо: день мог смениться, а карту, геопозицию и связь телефон мог усыпить */
@@ -866,10 +873,10 @@
   /* заглушка: файл не загрузился — без него не работает только он */
   function blank(file, names) { const o = { init() { throw new Error(file + ' не загрузился'); } }; names.split(' ').forEach(n => { o[n] = () => null; }); return o; }
   const AG = window.AG = {
-    D, T, byId, MAPD, GROUPS, KINDS, IN_CLAUDE, HAS_CLAUDE, CAN_GPS, state, store, visited, AI, $, h,
+    D, T, byId, MAPD, GROUPS, KINDS, IN_CLAUDE, HAS_CLAUDE, CAN_GPS, state, store, visited, wish, AI, $, h,
     failed: [], log, toast, remember, SET, dist, bearing, fmtDist, fmtTime, fmtDur, hoursText, label, brief, paragraphs,
-    pos: () => pos, nearest, xy, ptFrom, nearPts, lookAt, fmtNear, windName, lv, legend, pointEl, paintDst, currentTemple, farFromPark, gone, reread, markHere, star, go, openTemple, closeSheet, heading, ask, aiError, speak, stopVoice, refreshVoice, primeVoice, voicePack, Voice,
-    map: blank('mapview.js', 'center onMap onPos portrait redraw resize restore routeText saved setKing setRoute showDetails showOn showPt wake'), cam: blank('camera.js', 'enter heading leave onAI onPos prefetch preset'),
+    pos: () => pos, nearest, xy, ptFrom, nearPts, lookAt, fmtNear, windName, lv, legend, pointEl, paintDst, currentTemple, farFromPark, gone, picky, reread, markHere, star, go, openTemple, closeSheet, heading, ask, aiError, speak, stopVoice, refreshVoice, primeVoice, voicePack, Voice,
+    map: blank('mapview.js', 'center onMap onPos portrait redraw resize restore routeText saved seek setKing setRoute showDetails showOn showPt wake'), cam: blank('camera.js', 'enter heading leave onAI onPos prefetch preset'),
     compass: blank('compass.js', 'ask heading lens on spread use'), pics: { row: () => null, about: () => null, frugal: () => true }, cloud: blank('cloud.js', 'card on sync touch wake'),
     boot() {
       const hot = window.claude && window.claude.hot;

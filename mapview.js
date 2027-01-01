@@ -152,9 +152,10 @@
   const px = n => n / view.z;                       /* толщина в пикселях экрана → в метрах карты */
   function stroke(color, wpx, dash) { ctx.strokeStyle = color; ctx.lineWidth = px(wpx); ctx.setLineDash(dash ? dash.map(px) : []); ctx.stroke(); }
 
-  /* hid — посещённые места, которые читатель попросил скрыть: ни модели, ни подписи, ни номера, ни меток. Выбранное и то, о чём спросили прямо (детали, храмы короля), видно всегда */
-  let hid = new Set();
-  function hush() { hid = AG.gone(); [state.sel, state.det, state.pt && state.pt.id].concat(state.king ? state.king.temples : []).forEach(id => hid.delete(id)); }
+  /* hid — места, которые читатель попросил скрыть (посещённые, всё кроме избранного): ни модели, ни подписи, ни номера, ни меток. Выбранное и то, о чём спросили прямо (детали, храмы короля), видно всегда.
+     fav — избранное, когда кроме него ничего не показываем: оно видно с любого расстояния, как остановки маршрута */
+  let hid = new Set(), fav = new Set();
+  function hush() { hid = AG.gone(true); fav = new Set(AG.picky() ? T.filter(t => AG.wish[t.id] && !hid.has(t.id)).map(t => t.id) : []); [state.sel, state.det, state.pt && state.pt.id].concat(state.king ? state.king.temples : []).forEach(id => hid.delete(id)); }
   function draw(w) {
     if (!W) return;
     /* холст подписей браузер тоже может отобрать. Вернёт сам (contextrestored), а если забыл — поможет новый размер */
@@ -305,7 +306,7 @@
     shown = []; const P = layPins(flatAt, placed, B);
     const list = marks.filter(m => !hid.has(m.t.id)).map(m => {
       const t = m.t, si = stops.indexOf(t.id), sel = state.sel === t.id, hi = king && king.temples.includes(t.id);
-      const on = sel || si >= 0 || hi || z >= (TIER_Z[t.tier || 3] || 0);
+      const on = sel || si >= 0 || hi || fav.has(t.id) || z >= (TIER_Z[t.tier || 3] || 0);
       return { m, t, si, sel, hi, on, pr: (sel ? 0 : si >= 0 ? 1 : hi ? 2 : 2 + (t.tier || 3)) };
     }).filter(o => o.on && o.m.x > vb[0] - 400 && o.m.x < vb[2] + 400 && o.m.y > vb[1] - 400 && o.m.y < vb[3] + 400).sort((a, b) => a.pr - b.pr);
 
@@ -351,7 +352,7 @@
   function halo(txt, x, y, color, back, wide) { ctx.lineJoin = 'round'; ctx.textAlign = 'left'; ctx.lineWidth = wide || 3.6; ctx.strokeStyle = back; ctx.strokeText(txt, x, y); ctx.fillStyle = color; ctx.fillText(txt, x, y); }
   function drawGeo(placed) {
     GEO.forEach(gl => {
-      const p = [sx(gl.x), sy(gl.y)]; if (hid.has(gl.id) || p[0] < -80 || p[0] > W + 80 || p[1] < -20 || p[1] > H + 20 || view.z < (gl.minZ || 0)) return;
+      const p = [sx(gl.x), sy(gl.y)]; if (hid.has(gl.id) || p[0] < -80 || p[0] > W + 80 || p[1] < -20 || p[1] > H + 20 || view.z < (fav.has(gl.id) ? 0 : gl.minZ || 0)) return;
       const sel = gl.id && state.sel === gl.id; ctx.font = (gl.town ? '500 11px ' : sel ? '600 12.5px ' : 'italic 12.5px ') + FONT; spacing(gl.town ? '1.4px' : '0.3px');
       const txt = gl.town ? gl.t.toUpperCase() : gl.t, w = ctx.measureText(txt).width, box = [p[0] - w / 2 - 2, p[1] - 11, p[0] + w / 2 + 2, p[1] + 3];
       if (clash(placed, box) && !sel) return; placed.push(box);
@@ -415,7 +416,7 @@
     const now = performance.now(), gap = now - prev; prev = now; const full = Math.min(window.devicePixelRatio || 1, 2.5);
     if (gap < 400) { slow = slow * 0.85 + gap * 0.15; if (slow > 34 && quality > 0.45) { quality *= 0.8; slow = 20; if (quality < 0.6) scene.light(); } } else slow = Math.min(slow, 20);
     const q = still ? full : Math.max(1, full * quality);
-    const busy = scene.draw(view, W, H, q, { dark: pal.dark, accent: pal.rgb, route: routeId, heads: heads(H * 5 / view.z), stops: routeStops(), sel: state.sel, king: state.king && state.king.temples, off: hid });
+    const busy = scene.draw(view, W, H, q, { dark: pal.dark, accent: pal.rgb, route: routeId, heads: heads(H * 5 / view.z), stops: routeStops(), sel: state.sel, king: state.king && state.king.temples, off: hid, fav });
     overlay(); clearTimeout(sharp);
     if (busy || anim) { still = false; redraw(); } else if (!still && q < full) sharp = setTimeout(() => { still = true; redraw(); }, 160);
   }
@@ -548,7 +549,7 @@
     GEO.forEach(gl => {
       const key = 'geo:' + gl.t, p = at(gl.x, gl.y); let t = tags.get(key); if (!p || p[0] < -160 || p[0] > W + 160 || p[1] < -40 || p[1] > H + 40) { tags.delete(key); return; }
       const sel = !!gl.id && state.sel === gl.id; ctx.font = (gl.town ? '500 11px ' : sel ? '600 12.5px ' : 'italic 12.5px ') + FONT; spacing(gl.town ? '1.4px' : '0.3px'); const txt = gl.town ? gl.t.toUpperCase() : gl.t, w = ctx.measureText(txt).width, b = [p[0] - w / 2 - 2, p[1] - 11, p[0] + w / 2 + 2, p[1] + 3];
-      const held = t && t.on, m = held ? -HOLD : moving ? GAP : 0, ok = !hid.has(gl.id) && view.z >= (gl.minZ || 0) * (held ? 0.94 : 1) && (sel || (!clash(placed, grow(b, m)) && ((held && moving) || !clash(ui, grow(b, m))) && !(moving && !held && t && now - t.off < WAIT)));
+      const held = t && t.on, m = held ? -HOLD : moving ? GAP : 0, ok = !hid.has(gl.id) && view.z >= (fav.has(gl.id) ? 0 : gl.minZ || 0) * (held ? 0.94 : 1) && (sel || (!clash(placed, grow(b, m)) && ((held && moving) || !clash(ui, grow(b, m))) && !(moving && !held && t && now - t.off < WAIT)));
       if (ok) { if (!t) tags.set(key, t = { on: false, old: [], a: 0, off: -1e9 }); seat(t, 0, 0); placed.push(b); if (gl.id) shown.push({ id: gl.id, hit: inBox(b, 10) }); } else drop(t, now);
       if (!t) { spacing('0px'); return; } if (fade(t, dt)) go = true;
       (t.on ? [t] : t.old).forEach(q => { ctx.globalAlpha = q.a; halo(txt, p[0] - w / 2, p[1], sel ? pal.accent : pal.muted, pal.halo); }); ctx.globalAlpha = 1; spacing('0px');
@@ -863,9 +864,15 @@
     if (state.king) {
       chip.textContent = state.king.name + ' · ' + state.king.temples.length + ' ✕';
       fitted = true; AG.go('map');
-      const ts = state.king.temples.map(id => byId[id]).filter(t => is3() || onMap(t));
-      if (ts.length) fit([Math.min(...ts.map(t => X(t.lon))) - 500, Math.min(...ts.map(t => Y(t.lat))) - 500, Math.max(...ts.map(t => X(t.lon))) + 500, Math.max(...ts.map(t => Y(t.lat))) + 500], 1.25);
+      around(state.king.temples.map(id => byId[id]).filter(t => is3() || onMap(t)));
     }
+  }
+  function around(ts) { if (ts.length) fit([Math.min(...ts.map(t => X(t.lon))) - 500, Math.min(...ts.map(t => Y(t.lat))) - 500, Math.max(...ts.map(t => X(t.lon))) + 500, Math.max(...ts.map(t => Y(t.lat))) + 500], 1.25); }
+  /* оставили на карте только эти места, а на экране ни одного из них: показываем все, иначе карта выглядит пустой */
+  function seek(ids) {
+    let ts = ids.map(id => byId[id]); const f = free(); if (!W || !ts.length) return;
+    if (!is3()) { const near = ts.filter(t => inside(t, BOUNDS)); if (near.length) ts = near; else if (scene) setLayer('3d', true); else return; }
+    if (!ts.some(t => { const s = spotOf(t.id), p = is3() ? GL.project(camOf(view), s.x, s.y, 0) : [sx(s.x), sy(s.y)]; return p && p[0] > f.x0 && p[0] < f.x1 && p[1] > f.y0 && p[1] < f.y1; })) around(ts);
   }
   function showOn(id) {
     goMap(id); select(id, false); fly(viewOf(id));
@@ -1014,5 +1021,5 @@
   /* портрет храма для карточки; false — показать нечего */
   const portrait = (id, canvas, o) => { if (!scene || !AG.models.M[id]) return false; let ok = false; try { ok = scene.portrait(id, canvas, Object.assign({ dark: isDark() }, o)); } catch (e) { AG.log('портрет', e); } if (ok && state.tab === 'map' && !state.open) redraw(); return ok; };
 
-  Object.assign(AG.map, { init, resize, redraw, wake, saved, restore, select, setKing, showOn, showPt, showDetails, onPos: paintFx, center, onMap, setRoute, routeText, setLayer, portrait, debug: () => ({ view, W, H, layer: is3() ? '3d' : 'plan', route: routeId, heads: () => heads(1e6), box: routeBox(), core: CORE, busy: !!anim, stats: scene ? scene.stats() : null, shown: shown.map(s => s.id || s.ids).filter(Boolean), pins: shown.map(s => s.pt || s.pts).filter(Boolean), at: shown.filter(s => s.xy).map(s => (s.pt || s.pts).concat(s.xy)), live: (l => l && { id: l.d.id, a: l.a })(whose()), chip: chipKey, down: !!down }) });
+  Object.assign(AG.map, { init, resize, redraw, wake, saved, restore, select, seek, setKing, showOn, showPt, showDetails, onPos: paintFx, center, onMap, setRoute, routeText, setLayer, portrait, debug: () => ({ view, W, H, layer: is3() ? '3d' : 'plan', route: routeId, heads: () => heads(1e6), box: routeBox(), core: CORE, busy: !!anim, stats: scene ? scene.stats() : null, shown: shown.map(s => s.id || s.ids).filter(Boolean), pins: shown.map(s => s.pt || s.pts).filter(Boolean), at: shown.filter(s => s.xy).map(s => (s.pt || s.pts).concat(s.xy)), live: (l => l && { id: l.d.id, a: l.a })(whose()), chip: chipKey, down: !!down }) });
 })();
