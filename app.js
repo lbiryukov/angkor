@@ -1,5 +1,5 @@
 /* Путеводитель по Ангкору: ядро. Данные, состояние, список, карточка, эпохи, день.
-   Карта живёт в mapview.js, компас — в compass.js, камера и распознавание — в camera.js, фотографии — в photoview.js. Всё общее лежит в window.AG. */
+   Карта живёт в mapview.js, компас — в compass.js, камера и распознавание — в camera.js, фотографии — в photoview.js, база посещённых мест — в cloud.js. Всё общее лежит в window.AG. */
 (function () {
   'use strict';
 
@@ -124,6 +124,8 @@
   const visited = store.map('visited'), notes = store.map('notes');
   let depth = store.get('depth', 's');
   let pos = null;
+  /* отметку ставит и снимает только mark: он сообщает о ней базе (cloud.js) */
+  function mark(id, on) { store.put('visited', id, on ? Date.now() : null); AG.map.redraw(); AG.cloud.touch(); }
 
   function manualPos() {
     const m = store.get('here', null);
@@ -142,6 +144,10 @@
     T.forEach(t => { if (dist(pos, t) <= t.r && (!best || t.r < best.r)) best = t; });
     return best;
   }
+  /* «Скрыть посещённые»: одна кнопка на список, карту и расписание. gone — что сейчас не показываем. Место, в котором ты стоишь, не прячем, даже если оно уже отмечено: там ещё нужны метки и карточка */
+  const hiding = () => store.get('hideSeen', false) === true;
+  function gone() { const s = new Set(hiding() ? Object.keys(visited) : []), here = s.size && currentTemple(); if (here) s.delete(here.id); return s; }
+  function setHide(on) { store.set('hideSeen', on); AG.map.redraw(); if (!state.open && state.tab === 'temples') renderList(); if (!state.open && state.tab === 'day') renderDay(); }
   /* я не в поездке: до ближайшего места путеводителя больше 40 км. От Ангкор-Вата мерить нельзя: до Кох Кера от него 83 км */
   let farPos = null, farIs = false;
   function farFromPark() { if (pos !== farPos) { farPos = pos; farIs = !!pos && !T.some(t => dist(pos, t) < 40000); } return farIs; }
@@ -225,7 +231,7 @@
   }
   /* луч взгляда нужен, пока на экране карта и на ней есть точка «я здесь» */
   const aimMap = () => AG.compass.use('map', state.tab === 'map' && !!pos && pos.src === 'gps' && !!AG.map.onMap(pos));
-  let onMove = null;                                /* открытая карточка обновляет расстояния до деталей */
+  let onMove = null, onMark = null;                 /* открытая карточка обновляет расстояния до деталей и кнопку «Был здесь» */
   function setPos(p) {
     pos = p; updateWhere(); aimMap(); AG.map.onPos(); AG.map.redraw(); AG.cam.onPos(); if (onMove) onMove();
     const now = Date.now();
@@ -275,7 +281,8 @@
     m.append(h('div', { class: 'daylist' }, opt('auto', 'Текущий день', auto), h('hr'),
       DAYS.map(r => opt(r.id, r.tab + '. ' + r.name, h('span', { text: AG.map.routeText(r.id) }))),
       state.tab === 'map' ? opt('', 'Без маршрута') : null, h('hr'),
-      h('label', { class: 'dayfrom' }, 'Первый день', from)));
+      h('label', { class: 'dayfrom' }, 'Первый день', from),
+      h('label', { class: 'dayfrom' }, 'Скрыть посещённые', h('input', { type: 'checkbox', id: 'hide-seen', checked: hiding(), onchange: e => setHide(e.target.checked) }))));
     $('.dayopt[aria-pressed="true"]', m).focus();
   }
   $('#day-btn').addEventListener('click', () => dayMenu($('#daymenu').hidden));
@@ -329,7 +336,8 @@
       h('button', { type: 'button', 'aria-pressed': String(state.sort === 'group'), onclick: () => setSort('group') }, 'По районам'),
       h('button', { type: 'button', 'aria-pressed': String(state.sort === 'near'), onclick: () => setSort('near') }, 'Рядом'));
     const body = h('div', { class: 'rows' });
-    root.append(find, seg, body);
+    const hide = h('button', { class: 'btn sm hide', type: 'button', onclick: () => setHide(!hiding()) }, hiding() ? 'Показать посещённые' + (done ? ' · ' + done : '') : 'Скрыть посещённые');
+    root.append(find, seg, hide, body);
     function setSort(sr) { state.sort = sr; store.set('sort', sr); renderList(); }
     function row(t, d) {
       return h('button', { class: 'trow' + (visited[t.id] ? ' vis' : '') + (currentTemple() === t ? ' here' : ''), type: 'button', onclick: () => openTemple(t.id) },
@@ -339,8 +347,8 @@
     }
     function fill() {
       body.textContent = '';
-      const q = state.q.trim().toLowerCase();
-      const ok = t => !q || (t.name + ' ' + t.latin + ' ' + (t.kingName || '') + ' ' + (t.style || '') + ' ' + (KINDS[t.kind] || '')).toLowerCase().includes(q);
+      const q = state.q.trim().toLowerCase(), off = q ? new Set() : gone();   /* поиск находит и скрытое */
+      const ok = t => !off.has(t.id) && (!q || (t.name + ' ' + t.latin + ' ' + (t.kingName || '') + ' ' + (t.style || '') + ' ' + (KINDS[t.kind] || '')).toLowerCase().includes(q));
       if (state.sort === 'near') {
         if (!pos || farFromPark()) {
           body.append(h('p', { class: 'muted small', style: 'padding:10px 0', text: pos ? 'Ты далеко от Ангкора, поэтому список идёт по районам.' : (CAN_GPS ? 'Включи геопозицию в шапке, и список выстроится по расстоянию от тебя.' : 'Открой карточку храма, в котором находишься, и нажми «Я здесь». Список выстроится по расстоянию от него.') }));
@@ -348,8 +356,8 @@
         } else nearest().filter(n => ok(n.t)).forEach(n => body.append(row(n.t, n.d)));
       } else {
         Object.keys(GROUPS).forEach(gk => {
-          const items = T.filter(t => t.group === gk && ok(t)); if (!items.length) return;
-          body.append(h('div', { class: 'group-h' }, h('h2', { text: GROUPS[gk] }), h('span', { class: 'small muted', text: items.filter(t => visited[t.id]).length + ' из ' + items.length })));
+          const items = T.filter(t => t.group === gk && ok(t)), all = q ? items : T.filter(t => t.group === gk); if (!all.length) return;
+          body.append(h('div', { class: 'group-h' }, h('h2', { text: GROUPS[gk] }), h('span', { class: 'small muted', text: all.filter(t => visited[t.id]).length + ' из ' + all.length })));
           items.forEach(t => body.append(row(t, pos && !farFromPark() ? dist(pos, t) : null)));
         });
       }
@@ -533,7 +541,7 @@
   /* n — открыть карточку сразу на пункте «Что смотреть» с этим номером (с нуля) */
   function openTemple(id, n) {
     const t = byId[id]; if (!t) return;
-    stopVoice(); onMove = null;
+    stopVoice(); onMove = onMark = null;
     state.open = id; remember();
     const sh = $('#sheet'); sh.textContent = ''; sh.hidden = false; sh.scrollTop = 0; sh.classList.remove('deep');
     setHash(id);
@@ -549,8 +557,8 @@
 
     const visBtn = h('button', { class: 'btn sm', type: 'button' });
     const paintVis = () => { visBtn.textContent = visited[id] ? '✓ Был здесь' : 'Был здесь'; visBtn.classList.toggle('on', !!visited[id]); visBtn.setAttribute('aria-pressed', String(!!visited[id])); };
-    visBtn.addEventListener('click', () => { store.put('visited', id, visited[id] ? null : Date.now()); paintVis(); AG.map.redraw(); });
-    paintVis();
+    visBtn.addEventListener('click', () => { mark(id, !visited[id]); paintVis(); });
+    paintVis(); onMark = paintVis;
     const hereBtn = h('button', { class: 'btn sm', type: 'button' });
     const paintHere = () => { const on = pos && pos.src === 'manual' && pos.id === id; hereBtn.textContent = on ? '● Я здесь' : 'Я здесь'; hereBtn.classList.toggle('on', !!on); hereBtn.hidden = !!pos && pos.src === 'gps'; };
     hereBtn.addEventListener('click', () => { markHere(id); paintHere(); paintStrip(); });
@@ -636,7 +644,7 @@
   function refreshAsk() { const b = $('#ask-box'); if (b) b.hidden = !(AI.ready && AI.kind); }
   function closeSheet(silent) {
     if (!state.open) return;
-    stopVoice(); state.open = null; onMove = null; remember();
+    stopVoice(); state.open = null; onMove = onMark = null; remember();
     const sh = $('#sheet'); sh.hidden = true; sh.textContent = '';
     if (!silent) {
       setHash(state.tab);
@@ -724,7 +732,8 @@
       rows.push({ sp, tm, arr, warn, leg, goMin, bike, last: !nx });
       t += goMin;
     });
-    const end = t;
+    const end = t, off = gone(), cut = r => !!r.tm && off.has(r.tm.id), left = rows.filter(r => !cut(r));
+    rows.forEach((r, i) => { r.leads = !r.last && !cut(rows[i + 1]); });   /* дорогу к скрытой остановке не показываем */
 
     const sel = h('select', { class: 'field', id: 'day-start', 'aria-label': 'Время выезда' }, START_OPTS.map(m => h('option', { value: m }, 'Выезд в ' + fmtTime(m))));
     sel.value = String(START_OPTS.includes(start) ? start : R.start);
@@ -735,13 +744,14 @@
       h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:8px' }, sel,
         !R.stops.some(sp => sp.opt) ? null : h('button', { class: 'btn' + (mainOnly ? ' on' : ''), type: 'button', 'aria-pressed': String(mainOnly), onclick: () => { store.set('mainOnly', !mainOnly); renderDay(); } }, mainOnly ? '✓ Только главное' : 'Только главное')),
       h('div', { class: 'row-btns' }, h('button', { class: 'btn primary', type: 'button', onclick: () => { chooseDay(dayPick() || R.id); go('map'); } }, 'Показать на карте')),
-      h('div', { class: 'sched' }, rows.map(r => h('div', { class: 'stop' + (r.tm ? '' : ' rest') + (r.tm && visited[r.tm.id] ? ' vis' : '') },
+      left.length < rows.length ? h('p', { class: 'small muted', text: 'Скрыто посещённых остановок: ' + (rows.length - left.length) + '. Время остальных прежнее.' }) : null,
+      h('div', { class: 'sched' }, left.map(r => h('div', { class: 'stop' + (r.tm ? '' : ' rest') + (r.tm && visited[r.tm.id] ? ' vis' : '') },
         h('div', { class: 'tm', text: fmtTime(r.arr) }),
         h('div', null,
           r.tm ? h('button', { class: 'nm', type: 'button', onclick: () => openTemple(r.tm.id) }, r.tm.name) : h('div', { class: 'nm', text: r.sp.label }),
           r.sp.min ? h('div', { class: 'nt', text: '≈ ' + fmtDur(r.sp.min) + (r.sp.opt ? ' · можно пропустить' : '') + (r.sp.note ? ' · ' + r.sp.note : '') }) : null,
           r.warn.map(w => h('div', { class: 'warn', text: w })),
-          !r.last && r.goMin ? h('div', { class: 'nt', text: '↓ ' + (r.leg ? (r.leg.walk ? 'пешком ' : r.bike ? 'на велосипеде ' : 'ехать ') + fmtDist(r.leg.km * 1000) + ', ≈ ' + r.goMin + ' мин' : 'дорога ≈ ' + r.goMin + ' мин') }) : null)))),
+          r.leads && r.goMin ? h('div', { class: 'nt', text: '↓ ' + (r.leg ? (r.leg.walk ? 'пешком ' : r.bike ? 'на велосипеде ' : 'ехать ') + fmtDist(r.leg.km * 1000) + ', ≈ ' + r.goMin + ' мин' : 'дорога ≈ ' + r.goMin + ' мин') }) : null)))),
       h('p', { class: 'small muted', text: 'Конец около ' + fmtTime(end) + ', всего ≈ ' + fmtDur(Math.round((end - start) / 5) * 5) + (totalKm ? ', в пути ' + fmtDist(totalKm * 1000) + ((MAPD.routes[R.id] || []).some(l => l.off) ? ' плюс дорога за краем карты' : '') : '') + '. Расстояния посчитаны по дорогам OpenStreetMap; время в пути и на осмотр — мои оценки, а не замеры.' })));
 
     root.append(h('div', { class: 'card' }, h('h3', { text: 'Билеты и часы' }),
@@ -767,15 +777,18 @@
       })),
       h('div', { class: 'row-btns' }, h('button', { class: 'btn quiet', type: 'button', onclick: () => { store.set('check', {}); renderDay(); } }, 'Снять все галочки'))));
 
-    const about = h('div', { class: 'card' }, h('h3', { text: 'О приложении' }));
-    const done = T.filter(x => visited[x.id]).length;
+    const about = h('div', { class: 'card' }, h('h3', { text: 'О приложении' })), seen = h('div', { class: 'card', id: 'seen-card' }, h('h3', { text: 'Посещённые места' }));
+    const done = T.filter(x => visited[x.id]).length, base = AG.cloud.card();
     const reset = h('button', { class: 'btn quiet', type: 'button' }, 'Сбросить отметки посещений');
     reset.addEventListener('click', () => {
-      if (reset.dataset.sure) { store.set('visited', {}); AG.map.redraw(); renderDay(); }
-      else { reset.dataset.sure = '1'; reset.textContent = 'Точно сбросить ' + done + '? Нажми ещё раз'; }
+      if (reset.dataset.sure) { store.set('visited', {}); AG.map.redraw(); AG.cloud.touch(); renderDay(); }
+      else { reset.dataset.sure = '1'; reset.textContent = 'Точно сбросить ' + done + (AG.cloud.on() ? ', и в базе тоже' : '') + '? Нажми ещё раз'; }
     });
-    about.append(h('p', { class: 'small', text: 'Отмечено мест: ' + done + ' из ' + T.length + '. Заметок: ' + Object.keys(notes).length + '. Отметки и заметки хранятся только в этом браузере.' }));
-    if (done) about.append(h('div', { class: 'row-btns' }, reset));
+    seen.append(h('p', { class: 'small', text: 'Отмечено ' + done + ' из ' + T.length + '. Место отмечает кнопка «Был здесь» в его карточке.' + (base ? '' : ' Отметки хранятся только в этом браузере.') }));
+    if (base) seen.append(base);
+    if (done || hiding()) seen.append(h('div', { class: 'row-btns' }, h('button', { class: 'btn', type: 'button', onclick: () => setHide(!hiding()) }, hiding() ? 'Показать посещённые' : 'Скрыть посещённые'), done ? reset : null));
+    root.append(seen);
+    about.append(h('p', { class: 'small', text: 'Заметок: ' + Object.keys(notes).length + '. Они хранятся только в этом браузере.' }));
     if (IN_CLAUDE) about.append(h('p', { class: 'small muted', text: 'Внутри Claude страница не получает геопозицию и не работает без сети. Место отмечается кнопкой «Я здесь» в карточке или снимком на вкладке «Камера».' }));
     else about.append(h('p', { class: 'small muted', text: (CAN_GPS ? 'Геопозиция включается нажатием на строку в шапке. Луч у твоей точки на карте показывает, куда ты смотришь; если он врёт, опиши телефоном несколько восьмёрок, и компас настроится. ' : 'Геопозиция работает только при открытии по HTTPS. ') + 'Снимки, заметки и геопозиция остаются в телефоне и никуда не отправляются.' }));
     if (!IN_CLAUDE && !fullBtn.hidden) about.append(h('p', { class: 'small muted', text: 'Панели браузера убирает кнопка со стрелками на карте. Чтобы их не было совсем, добавь страницу на домашний экран из меню браузера.' }));
@@ -807,16 +820,16 @@
   }
   function remember() { if (!memo) memo = setTimeout(save, 2000); }
 
-  /* в хранилище новое, из соседней вкладки или из копии: обновляем то, что на экране */
+  /* в хранилище новое, из соседней вкладки, из копии или из базы: обновляем то, что на экране */
   function reread() {
-    if (dayId() !== shownDay) applyDay(); AG.map.redraw(); if (!state.open && state.tab === 'temples') renderList(); if (!state.open && state.tab === 'day') renderDay();
+    if (dayId() !== shownDay) applyDay(); AG.map.redraw(); if (onMark) onMark(); if (!state.open && state.tab === 'temples') renderList(); if (!state.open && state.tab === 'day') renderDay();
     const m = manualPos(); if (pos ? pos.src === 'manual' && (!m || m.lat !== pos.lat || m.lon !== pos.lon) : m) setPos(m); if (CAN_GPS && store.get('gps', false)) startGPS();
   }
   /* ушли со страницы — запоминаем место; вернулись — проверяем, всё ли живо: день мог смениться, а карту, геопозицию и связь телефон мог усыпить */
   let checked = Date.now();
   function wake() {
     if (store.pull()) reread(); if (shownDay !== null && dayPick() === 'auto' && dayId() !== shownDay) applyDay();
-    AG.map.wake(); tend(15e3); news(30 * 60e3);
+    AG.map.wake(); tend(15e3); news(30 * 60e3); AG.cloud.wake();
   }
   /* спросить sw.js, не вышла ли новая версия, если последний раз спрашивали давно */
   function news(age) { const sw = !IN_CLAUDE && navigator.serviceWorker && navigator.serviceWorker.controller; if (sw && Date.now() - checked > age) { checked = Date.now(); sw.postMessage('check'); } }
@@ -836,9 +849,9 @@
   const AG = window.AG = {
     D, T, byId, MAPD, GROUPS, KINDS, IN_CLAUDE, HAS_CLAUDE, CAN_GPS, state, store, visited, AI, $, h,
     failed: [], log, toast, remember, SET, dist, bearing, fmtDist, fmtTime, fmtDur, hoursText, label, brief, paragraphs,
-    pos: () => pos, nearest, xy, ptFrom, nearPts, lookAt, fmtNear, windName, lv, legend, pointEl, paintDst, currentTemple, farFromPark, markHere, go, openTemple, closeSheet, heading, ask, aiError, speak, stopVoice, refreshVoice, primeVoice, voicePack, Voice,
+    pos: () => pos, nearest, xy, ptFrom, nearPts, lookAt, fmtNear, windName, lv, legend, pointEl, paintDst, currentTemple, farFromPark, gone, reread, markHere, go, openTemple, closeSheet, heading, ask, aiError, speak, stopVoice, refreshVoice, primeVoice, voicePack, Voice,
     map: blank('mapview.js', 'center onMap onPos portrait redraw resize restore routeText saved setKing setRoute showDetails showOn showPt wake'), cam: blank('camera.js', 'enter heading leave onAI onPos prefetch preset'),
-    compass: blank('compass.js', 'ask heading lens on spread use'), pics: { row: () => null, about: () => null, frugal: () => true },
+    compass: blank('compass.js', 'ask heading lens on spread use'), pics: { row: () => null, about: () => null, frugal: () => true }, cloud: blank('cloud.js', 'card on sync touch wake'),
     boot() {
       const hot = window.claude && window.claude.hot;
       if (hot && hot.snapshot) hot.snapshot(() => ({ tab: state.tab, open: state.open }));
@@ -859,9 +872,9 @@
     const open = byId[name] ? name : data.open || (name ? null : back.open), tab = [name, byId[name] && back.open !== name ? 'temples' : '', data.tab, back.tab].find(t => TABS.includes(t)) || 'map';
     step('вкладка', () => { updateWhere(); go(tab); if (byId[open]) openTemple(open); });
     if (back.y && back.tab === state.tab && (back.open || null) === state.open) (state.open ? $('#sheet') : $('#v-' + state.tab)).scrollTop = back.y;
-    step('голос', () => { initAI(); initVoice(); });
+    step('голос', () => { initAI(); initVoice(); }); step('база', () => AG.cloud.init());
     if (IN_CLAUDE) return;
-    AG.ready = true; watchPage(); if (CAN_GPS && store.get('gps', false)) startGPS(); store.heal().then(ok => { if (ok) reread(); });
+    AG.ready = true; watchPage(); if (CAN_GPS && store.get('gps', false)) startGPS(); store.heal().then(ok => { if (ok) reread(); AG.cloud.sync(); });
     if (!('serviceWorker' in navigator)) return;
     navigator.serviceWorker.addEventListener('message', e => { const v = e.data && e.data.set; if (v && SET && v !== SET) toast('Вышла новая версия путеводителя.', 'Обновить', () => { save(); location.reload(); }); });
     if (location.protocol === 'https:' || window.ANGKOR_SW) {   /* ANGKOR_SW ставят проверки: там сайт открыт по http */
