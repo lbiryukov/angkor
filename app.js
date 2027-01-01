@@ -120,8 +120,8 @@
   const CAN_GPS = !IN_CLAUDE && 'geolocation' in navigator && window.isSecureContext !== false;
 
   /* ---------- состояние ---------- */
-  const state = { tab: 'map', open: null, sort: store.get('sort', 'group'), q: '', king: null, sel: null, pt: null, det: null };   /* sel — выбранное место, pt — выбранная деталь { id, n }, det — чьи детали попросили показать */
-  const visited = store.map('visited'), notes = store.map('notes');
+  const state = { tab: 'map', open: null, sort: store.get('sort', 'group'), q: '', wish: false, king: null, sel: null, pt: null, det: null };   /* wish — в списке только звёздочки, sel — выбранное место, pt — выбранная деталь { id, n }, det — чьи детали попросили показать */
+  const visited = store.map('visited'), wish = store.map('wish'), notes = store.map('notes');   /* wish — звёздочки: что ещё хочется посмотреть */
   let depth = store.get('depth', 's');
   let pos = null;
   /* отметку ставит и снимает только mark: он сообщает о ней базе (cloud.js) */
@@ -324,8 +324,23 @@
   }
   window.addEventListener('hashchange', route);
 
+  /* ---------- звёздочки ---------- */
+  /* «хочу посмотреть»: одна и та же кнопка в списке, в карточке храма и в карточке на карте. От «Был здесь» не зависит: посещение звёздочку не снимает */
+  const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4l2.65 5.45 5.95.83-4.33 4.17 1.05 5.95L12 16.95 6.68 19.8l1.05-5.95L3.4 9.68l5.95-.83z"/></svg>';
+  const wished = () => T.filter(t => wish[t.id]).length;
+  function star(id, cls) {
+    const b = h('button', { class: 'star' + (cls ? ' ' + cls : ''), type: 'button', 'data-id': id, 'aria-label': 'Хочу посмотреть: ' + label(byId[id]), onclick: e => { e.stopPropagation(); store.put('wish', id, wish[id] ? null : Date.now()); paintStars(); } });
+    b.innerHTML = STAR; paintStar(b); return b;
+  }
+  function paintStar(b) { const on = !!wish[b.dataset.id]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+  function paintStars() {                          /* все звёздочки на экране и счётчик у списка */
+    document.querySelectorAll('.star').forEach(paintStar);
+    const f = $('#wish-only'), n = wished(); if (f) { f.hidden = !n && !state.wish; f.lastChild.textContent = n; }
+  }
+
   /* ---------- список ---------- */
   function renderList() {
+    if (!wished()) state.wish = false;
     const root = $('#temples-root'); const keep = document.activeElement && document.activeElement.id === 'find';
     root.textContent = '';
     const done = T.filter(t => visited[t.id]).length;
@@ -335,20 +350,24 @@
     const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Порядок' },
       h('button', { type: 'button', 'aria-pressed': String(state.sort === 'group'), onclick: () => setSort('group') }, 'По районам'),
       h('button', { type: 'button', 'aria-pressed': String(state.sort === 'near'), onclick: () => setSort('near') }, 'Рядом'));
+    /* только отмеченные: кнопка появляется вместе с первой звёздочкой. Снял звёздочку в таком списке — строка остаётся до следующего открытия, чтобы промах можно было исправить */
+    const only = h('button', { class: 'btn only' + (state.wish ? ' on' : ''), id: 'wish-only', type: 'button', 'aria-label': 'Только отмеченные звёздочкой', 'aria-pressed': String(state.wish), onclick: () => { state.wish = !state.wish; renderList(); remember(); } });
+    only.innerHTML = STAR; only.append(h('span'));
     const body = h('div', { class: 'rows' });
     const hide = h('button', { class: 'btn sm hide', type: 'button', onclick: () => setHide(!hiding()) }, hiding() ? 'Показать посещённые' + (done ? ' · ' + done : '') : 'Скрыть посещённые');
-    root.append(find, seg, hide, body);
+    root.append(find, h('div', { class: 'segrow' }, seg, only), hide, body);
     function setSort(sr) { state.sort = sr; store.set('sort', sr); renderList(); }
     function row(t, d) {
-      return h('button', { class: 'trow' + (visited[t.id] ? ' vis' : '') + (currentTemple() === t ? ' here' : ''), type: 'button', onclick: () => openTemple(t.id) },
+      return h('div', { class: 'trow' + (visited[t.id] ? ' vis' : '') + (currentTemple() === t ? ' here' : '') }, h('button', { class: 'open', type: 'button', onclick: () => openTemple(t.id) },
         h('span', { class: 'mark' }), h('span', { class: 'nm', text: t.name }),
         h('span', { class: 'rt', text: d != null ? (d < 5 ? 'здесь' : fmtDist(d)) : '≈ ' + fmtDur(t.dur) }),
-        h('span', { class: 'sub', text: brief(t) }));
+        h('span', { class: 'sub', text: brief(t) })), star(t.id));
     }
     function fill() {
       body.textContent = '';
       const q = state.q.trim().toLowerCase(), off = q ? new Set() : gone();   /* поиск находит и скрытое */
-      const ok = t => !off.has(t.id) && (!q || (t.name + ' ' + t.latin + ' ' + (t.kingName || '') + ' ' + (t.style || '') + ' ' + (KINDS[t.kind] || '')).toLowerCase().includes(q));
+      const fits = t => (!state.wish || wish[t.id]) && (!q || (t.name + ' ' + t.latin + ' ' + (t.kingName || '') + ' ' + (t.style || '') + ' ' + (KINDS[t.kind] || '')).toLowerCase().includes(q));
+      const ok = t => !off.has(t.id) && fits(t);
       if (state.sort === 'near') {
         if (!pos || farFromPark()) {
           body.append(h('p', { class: 'muted small', style: 'padding:10px 0', text: pos ? 'Ты далеко от Ангкора, поэтому список идёт по районам.' : (CAN_GPS ? 'Включи геопозицию в шапке, и список выстроится по расстоянию от тебя.' : 'Открой карточку храма, в котором находишься, и нажми «Я здесь». Список выстроится по расстоянию от него.') }));
@@ -356,14 +375,14 @@
         } else nearest().filter(n => ok(n.t)).forEach(n => body.append(row(n.t, n.d)));
       } else {
         Object.keys(GROUPS).forEach(gk => {
-          const items = T.filter(t => t.group === gk && ok(t)), all = q ? items : T.filter(t => t.group === gk); if (!all.length) return;
+          const all = T.filter(t => t.group === gk && fits(t)), items = all.filter(ok); if (!all.length) return;   /* скрыто всё — остаётся название района со счётом */
           body.append(h('div', { class: 'group-h' }, h('h2', { text: GROUPS[gk] }), h('span', { class: 'small muted', text: all.filter(t => visited[t.id]).length + ' из ' + all.length })));
           items.forEach(t => body.append(row(t, pos && !farFromPark() ? dist(pos, t) : null)));
         });
       }
-      if (!body.children.length) body.append(h('p', { class: 'muted', style: 'padding:14px 0', text: 'Ничего не нашлось. Попробуй короче: «пром», «джаяварман».' }));
+      if (!body.children.length) body.append(h('p', { class: 'muted', style: 'padding:14px 0', text: state.wish ? 'Среди отмеченных звёздочкой такого нет.' : 'Ничего не нашлось. Попробуй короче: «пром», «джаяварман».' }));
     }
-    fill();
+    fill(); paintStars();
     if (keep) { find.focus(); find.setSelectionRange(find.value.length, find.value.length); }
   }
 
@@ -623,7 +642,7 @@
         AG.map.onMap(t) ? h('button', { class: 'btn quiet', type: 'button', onclick: () => AG.map.showOn(id) }, 'На карте') : h('span', { class: 'hint', text: 'За краем карты' })),
       h('div', { class: 'pad' },
         top.el, strip, when,
-        h('div', { class: 'acts' }, visBtn, hereBtn, h('button', { class: 'btn sm', type: 'button', onclick: () => { AG.cam.preset(id); go('camera'); } }, 'Камера')),
+        h('div', { class: 'acts' }, star(id, 'btn sm'), visBtn, hereBtn, h('button', { class: 'btn sm', type: 'button', onclick: () => { AG.cam.preset(id); go('camera'); } }, 'Камера')),
         h('div', { class: 'segrow' }, seg, listen), txt, AG.pics.row(id, '', 'big'),
         all.length ? sec('Что смотреть', placed ? h('button', { class: 'lnk', type: 'button', onclick: () => AG.map.showDetails(id) }, all.length + ' на карте') : h('span', { text: all.length }), legend(all), pts, rest) : null,
         t.tips && t.tips.length ? sec('Практика', null, h('ul', { class: 'tips' }, t.tips.map(x => h('li', { text: x })))) : null,
@@ -680,7 +699,7 @@
 
   /* ---------- день ---------- */
   const BIKE_KMH = 13;   /* спокойный темп по ровной дороге, оценка */
-  const START_OPTS = [285, 300, 310, 330, 345, 360, 390, 420, 450, 480, 540];
+  const START_OPTS = [285, 300, 310, 330, 345, 360, 390, 420, 425, 430, 450, 480, 540];
   const routable = sp => (sp.id && byId[sp.id]) || (sp.label && sp.label.includes('Сием-Рип'));
   /* Время и расстояние между двумя остановками маршрута по дорогам (из данных карты); null, если посчитать нельзя. */
   function legBetween(R, a, b) {
@@ -788,7 +807,7 @@
     if (base) seen.append(base);
     if (done || hiding()) seen.append(h('div', { class: 'row-btns' }, h('button', { class: 'btn', type: 'button', onclick: () => setHide(!hiding()) }, hiding() ? 'Показать посещённые' : 'Скрыть посещённые'), done ? reset : null));
     root.append(seen);
-    about.append(h('p', { class: 'small', text: 'Заметок: ' + Object.keys(notes).length + '. Они хранятся только в этом браузере.' }));
+    about.append(h('p', { class: 'small', text: 'Звёздочек: ' + wished() + '. Заметок: ' + Object.keys(notes).length + '. Они хранятся только в этом браузере.' }));
     if (IN_CLAUDE) about.append(h('p', { class: 'small muted', text: 'Внутри Claude страница не получает геопозицию и не работает без сети. Место отмечается кнопкой «Я здесь» в карточке или снимком на вкладке «Камера».' }));
     else about.append(h('p', { class: 'small muted', text: (CAN_GPS ? 'Геопозиция включается нажатием на строку в шапке. Луч у твоей точки на карте показывает, куда ты смотришь; если он врёт, опиши телефоном несколько восьмёрок, и компас настроится. ' : 'Геопозиция работает только при открытии по HTTPS. ') + 'Снимки, заметки и геопозиция остаются в телефоне и никуда не отправляются.' }));
     if (!IN_CLAUDE && !fullBtn.hidden) about.append(h('p', { class: 'small muted', text: 'Панели браузера убирает кнопка со стрелками на карте. Чтобы их не было совсем, добавь страницу на домашний экран из меню браузера.' }));
@@ -815,14 +834,14 @@
   const LAST = 'angkor.last', FIX = 10 * 60e3; let memo = 0, noted = '';
   function save() {
     clearTimeout(memo); memo = 0; if (IN_CLAUDE || !AG.ready) return;
-    const o = { tab: state.tab, open: state.open, y: Math.round((state.open ? $('#sheet') : $('#v-' + state.tab)).scrollTop), day: shownDay, map: AG.map.saved() }, s = JSON.stringify(o); if (s === noted && !document.hidden) return; noted = s;
+    const o = { tab: state.tab, open: state.open, y: Math.round((state.open ? $('#sheet') : $('#v-' + state.tab)).scrollTop), day: shownDay, wish: state.wish, map: AG.map.saved() }, s = JSON.stringify(o); if (s === noted && !document.hidden) return; noted = s;
     write(LAST, Object.assign(o, { t: Date.now(), fix: pos && pos.src === 'gps' ? { lat: pos.lat, lon: pos.lon, acc: pos.acc, t: fixAt } : null }));
   }
   function remember() { if (!memo) memo = setTimeout(save, 2000); }
 
   /* в хранилище новое, из соседней вкладки, из копии или из базы: обновляем то, что на экране */
   function reread() {
-    if (dayId() !== shownDay) applyDay(); AG.map.redraw(); if (onMark) onMark(); if (!state.open && state.tab === 'temples') renderList(); if (!state.open && state.tab === 'day') renderDay();
+    if (dayId() !== shownDay) applyDay(); AG.map.redraw(); if (onMark) onMark(); paintStars(); if (!state.open && state.tab === 'temples') renderList(); if (!state.open && state.tab === 'day') renderDay();
     const m = manualPos(); if (pos ? pos.src === 'manual' && (!m || m.lat !== pos.lat || m.lon !== pos.lon) : m) setPos(m); if (CAN_GPS && store.get('gps', false)) startGPS();
   }
   /* ушли со страницы — запоминаем место; вернулись — проверяем, всё ли живо: день мог смениться, а карту, геопозицию и связь телефон мог усыпить */
@@ -849,7 +868,7 @@
   const AG = window.AG = {
     D, T, byId, MAPD, GROUPS, KINDS, IN_CLAUDE, HAS_CLAUDE, CAN_GPS, state, store, visited, AI, $, h,
     failed: [], log, toast, remember, SET, dist, bearing, fmtDist, fmtTime, fmtDur, hoursText, label, brief, paragraphs,
-    pos: () => pos, nearest, xy, ptFrom, nearPts, lookAt, fmtNear, windName, lv, legend, pointEl, paintDst, currentTemple, farFromPark, gone, reread, markHere, go, openTemple, closeSheet, heading, ask, aiError, speak, stopVoice, refreshVoice, primeVoice, voicePack, Voice,
+    pos: () => pos, nearest, xy, ptFrom, nearPts, lookAt, fmtNear, windName, lv, legend, pointEl, paintDst, currentTemple, farFromPark, gone, reread, markHere, star, go, openTemple, closeSheet, heading, ask, aiError, speak, stopVoice, refreshVoice, primeVoice, voicePack, Voice,
     map: blank('mapview.js', 'center onMap onPos portrait redraw resize restore routeText saved setKing setRoute showDetails showOn showPt wake'), cam: blank('camera.js', 'enter heading leave onAI onPos prefetch preset'),
     compass: blank('compass.js', 'ask heading lens on spread use'), pics: { row: () => null, about: () => null, frugal: () => true }, cloud: blank('cloud.js', 'card on sync touch wake'),
     boot() {
@@ -870,6 +889,7 @@
     pos = CAN_GPS && store.get('gps', false) && fix && Date.now() - fix.t < FIX ? { lat: fix.lat, lon: fix.lon, acc: fix.acc, src: 'gps', old: true } : manualPos(); fixAt = pos && pos.old ? fix.t : 0;
     step('вид карты', () => AG.map.restore(back.map));
     const open = byId[name] ? name : data.open || (name ? null : back.open), tab = [name, byId[name] && back.open !== name ? 'temples' : '', data.tab, back.tab].find(t => TABS.includes(t)) || 'map';
+    state.wish = back.wish === true;
     step('вкладка', () => { updateWhere(); go(tab); if (byId[open]) openTemple(open); });
     if (back.y && back.tab === state.tab && (back.open || null) === state.open) (state.open ? $('#sheet') : $('#v-' + state.tab)).scrollTop = back.y;
     step('голос', () => { initAI(); initVoice(); }); step('база', () => AG.cloud.init());

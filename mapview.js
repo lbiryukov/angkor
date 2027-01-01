@@ -782,7 +782,7 @@
           h('button', { class: 'ic', type: 'button', 'aria-label': 'Закрыть', onclick: e => { e.stopPropagation(); select(null); } }, h('span', { text: '×' }))),
         h('div', { class: 'meta', text: AG.brief(t) }),
         h('div', { class: 'fx' }, [['≈ ' + AG.fmtDur(t.dur)], [AG.hoursText(t)], near ? [near] : null].filter(Boolean).map(x => h('span', { text: x[0] }))),
-        h('div', { class: 'go' }, det(id).list.length ? h('button', { class: 'btn', type: 'button', onclick: e => { e.stopPropagation(); showDetails(id); } }, 'Что смотреть · ' + det(id).list.length) : null,
+        h('div', { class: 'go' }, AG.star(id, 'btn'), det(id).list.length ? h('button', { class: 'btn', type: 'button', onclick: e => { e.stopPropagation(); showDetails(id); } }, 'Что смотреть · ' + det(id).list.length) : null,
           h('button', { class: 'btn primary', type: 'button', onclick: e => { e.stopPropagation(); AG.openTemple(id); } }, 'Описание')));
       raise(card); card._open = () => AG.openTemple(id); card._step = d => go(si + d);
       if (move !== false && is3() && W) reveal(id);
