@@ -8,13 +8,15 @@ service cloud.firestore {
         && request.auth.token.email_verified == true
         && request.auth.token.email.matches('.*@example[.]com');
     }
-    // Посещённые места: angkor/<uid> = {visited: {<id места>: время}}. У каждого своего один документ, чужих он не видит.
+    // Посещённые места и звёздочки: angkor/<uid> = {visited: {<id места>: время}, wish: {<id места>: время}}. У каждого своего один документ, чужих он не видит.
     match /angkor/{uid} {
       allow get: if traveler() && request.auth.uid == uid;
       allow create, update: if traveler() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['visited'])
-        && request.resource.data.visited is map
-        && request.resource.data.visited.size() < 500;
+        && request.resource.data.keys().hasOnly(['visited', 'wish'])
+        && request.resource.data.get('visited', {}) is map
+        && request.resource.data.get('visited', {}).size() < 500
+        && request.resource.data.get('wish', {}) is map
+        && request.resource.data.get('wish', {}).size() < 500;
     }
   }
 }
