@@ -1,5 +1,5 @@
 /* Путеводитель по Ангкору: ядро. Данные, состояние, список, карточка, эпохи, день.
-   Карта живёт в mapview.js, компас — в compass.js, камера и распознавание — в camera.js, фотографии — в photoview.js, база посещённых мест — в cloud.js. Всё общее лежит в window.AG. */
+   Карта живёт в mapview.js, компас — в compass.js, камера и распознавание — в camera.js, фотографии — в photoview.js, база посещённых мест и звёздочек — в cloud.js. Всё общее лежит в window.AG. */
 (function () {
   'use strict';
 
@@ -336,11 +336,12 @@
   const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4l2.65 5.45 5.95.83-4.33 4.17 1.05 5.95L12 16.95 6.68 19.8l1.05-5.95L3.4 9.68l5.95-.83z"/></svg>';
   const wished = () => T.filter(t => wish[t.id]).length;
   function star(id, cls) {
-    const b = h('button', { class: 'star' + (cls ? ' ' + cls : ''), type: 'button', 'data-id': id, 'aria-label': 'Хочу посмотреть: ' + label(byId[id]), onclick: e => { e.stopPropagation(); store.put('wish', id, wish[id] ? null : Date.now()); if (!wished()) store.set('onlyWish', false); paintStars(); paintDay(); AG.map.redraw(); } });
+    const b = h('button', { class: 'star' + (cls ? ' ' + cls : ''), type: 'button', 'data-id': id, 'aria-label': 'Хочу посмотреть: ' + label(byId[id]), onclick: e => { e.stopPropagation(); store.put('wish', id, wish[id] ? null : Date.now()); paintStars(); paintDay(); AG.map.redraw(); AG.cloud.touch(); } });
     b.innerHTML = STAR; paintStar(b); return b;
   }
   function paintStar(b) { const on = !!wish[b.dataset.id]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
-  function paintStars() {                          /* все звёздочки на экране и счётчик у списка */
+  function paintStars() {                          /* все звёздочки на экране и счётчик у списка; сняли последнюю, здесь или на другом телефоне, — «только избранное» выключается */
+    if (!wished() && store.get('onlyWish', false)) store.set('onlyWish', false);
     document.querySelectorAll('.star').forEach(paintStar);
     const f = $('#wish-only'), n = wished(); if (f) { f.hidden = !n && !state.wish; f.lastChild.textContent = n; }
   }
@@ -810,11 +811,11 @@
       if (reset.dataset.sure) { store.set('visited', {}); AG.map.redraw(); AG.cloud.touch(); renderDay(); }
       else { reset.dataset.sure = '1'; reset.textContent = 'Точно сбросить ' + done + (AG.cloud.on() ? ', и в базе тоже' : '') + '? Нажми ещё раз'; }
     });
-    seen.append(h('p', { class: 'small', text: 'Отмечено ' + done + ' из ' + T.length + '. Место отмечает кнопка «Был здесь» в его карточке.' + (base ? '' : ' Отметки хранятся только в этом браузере.') }));
+    seen.append(h('p', { class: 'small', text: 'Отмечено ' + done + ' из ' + T.length + '. Место отмечает кнопка «Был здесь» в его карточке.' + (base ? '' : ' Отметки и звёздочки хранятся только в этом браузере.') }));
     if (base) seen.append(base);
     if (done || hiding()) seen.append(h('div', { class: 'row-btns' }, h('button', { class: 'btn', type: 'button', onclick: () => setHide(!hiding()) }, hiding() ? 'Показать посещённые' : 'Скрыть посещённые'), done ? reset : null));
     root.append(seen);
-    about.append(h('p', { class: 'small', text: 'Звёздочек: ' + wished() + '. Заметок: ' + Object.keys(notes).length + '. Они хранятся только в этом браузере.' }));
+    about.append(h('p', { class: 'small', text: 'Звёздочек: ' + wished() + '. Заметок: ' + Object.keys(notes).length + ', они хранятся только в этом браузере.' }));
     if (IN_CLAUDE) about.append(h('p', { class: 'small muted', text: 'Внутри Claude страница не получает геопозицию и не работает без сети. Место отмечается кнопкой «Я здесь» в карточке или снимком на вкладке «Камера».' }));
     else about.append(h('p', { class: 'small muted', text: (CAN_GPS ? 'Геопозиция включается нажатием на строку в шапке. Луч у твоей точки на карте показывает, куда ты смотришь; если он врёт, опиши телефоном несколько восьмёрок, и компас настроится. ' : 'Геопозиция работает только при открытии по HTTPS. ') + 'Снимки, заметки и геопозиция остаются в телефоне и никуда не отправляются.' }));
     if (!IN_CLAUDE && !fullBtn.hidden) about.append(h('p', { class: 'small muted', text: 'Панели браузера убирает кнопка со стрелками на карте. Чтобы их не было совсем, добавь страницу на домашний экран из меню браузера.' }));
